@@ -1,0 +1,42 @@
+# 3DCalc
+
+Calculadora de custo e preço de venda para peças impressas em 3D. É uma página só (`index.html`), feita para usar no celular, sem instalação e sem servidor.
+
+## Como usar
+
+1. Abra a página (pelo GitHub Pages ou abrindo o `index.html` no navegador).
+2. Em **Configurações**, ajuste o preço do kWh, o consumo das impressoras, o preço do filamento, a taxa de falha, o valor da sua hora e o markup.
+3. Em **Calcular**, digite o peso (g) e o tempo que o fatiador mostra, o seu tempo de trabalho e os extras. O preço aparece na barra de baixo.
+4. **Salvar produto** guarda a peça na aba **Produtos**, onde dá para abrir, editar, excluir, imprimir a tabela de preços (ou salvar em PDF) e exportar CSV.
+
+Os dados ficam no `localStorage` do navegador, só no aparelho onde foram digitados. Use **Baixar backup** / **Restaurar backup** para levar de um aparelho a outro.
+
+## Como o preço é calculado (por peça)
+
+| Item | Fórmula |
+|---|---|
+| Filamento | peso (g) ÷ 1000 × preço do kg ÷ peças na placa |
+| Energia | watts ÷ 1000 × horas × preço do kWh ÷ peças na placa |
+| Perdas por falha | (filamento + energia) × taxa de falha |
+| Mão de obra | minutos ÷ 60 × R$/hora ÷ peças na placa |
+| Extras | soma dos extras (já por peça) |
+| **Custo** | soma de tudo acima |
+| **Preço de venda** | custo × markup (com arredondamento opcional) |
+
+## Valores padrão
+
+| Configuração | Padrão |
+|---|---|
+| kWh | R$ 0,95 (confira na sua conta: valor ÷ kWh do mês) |
+| Flashforge Creator 5 | 200 W (estimativa) |
+| Bambu Lab A1 | 95 W (estimativa, PLA) |
+| PLA | R$ 85/kg |
+| Taxa de falha | 10% |
+| Mão de obra | R$ 25/h |
+| Markup | 3× |
+
+O consumo das impressoras é uma estimativa. Um medidor de tomada mostra o valor real da sua máquina.
+
+## Publicar no GitHub Pages
+
+No repositório: **Settings → Pages → Source: Deploy from a branch → `main` / `(root)`**. A calculadora fica em `https://<usuario>.github.io/3DCalc/`.
