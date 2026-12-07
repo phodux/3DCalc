@@ -6,7 +6,7 @@ Calculadora de custo e preço de venda para peças impressas em 3D. É uma pági
 
 1. Abra a página (pelo GitHub Pages ou abrindo o `index.html` no navegador).
 2. Em **Configurações**, ajuste o preço do kWh, o consumo das impressoras, o preço do filamento, a taxa de falha, o valor da sua hora e o markup.
-3. Em **Calcular**, toque em **Enviar print do fatiador** e escolha o print da tabela de filamentos (Model / Support / Tower / Total e "Total time"). A calculadora lê a imagem, soma o filamento de todas as cores, mostra quanto foi para modelo, suporte e torre de purga, e preenche o peso e o tempo. No computador, dá para colar o print com Ctrl+V. A leitura (OCR, com [Tesseract.js](https://github.com/naptha/tesseract.js)) roda no próprio aparelho; na primeira vez ela baixa o leitor (alguns MB) e precisa de internet. Confira os valores com o print.
+3. Em **Calcular**, toque em **Enviar print do fatiador** e escolha o print da tabela de filamentos (Model / Support / Tower / Total e "Total time"). A calculadora lê a imagem, soma o filamento de todas as cores e mostra só o filamento total e o tempo, já preenchendo os campos. No computador, dá para colar o print com Ctrl+V. A leitura (OCR, com [Tesseract.js](https://github.com/naptha/tesseract.js)) roda no próprio aparelho; na primeira vez ela baixa o leitor (alguns MB) e precisa de internet. Confira os valores com o print.
 
    Ou digite o peso (g) e o tempo que o fatiador mostra, o seu tempo de trabalho e os extras. O preço aparece na barra de baixo.
 4. **Salvar produto** guarda a peça na aba **Produtos**, onde dá para abrir, editar, excluir, imprimir a tabela de preços (ou salvar em PDF) e exportar CSV.

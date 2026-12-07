@@ -120,8 +120,7 @@
       <div class="hint">Print da tabela de filamentos (Model / Support / Tower / Total) com o "Total time". Os pesos são somados e o tempo é preenchido sozinho. No computador, também dá para colar a imagem com Ctrl+V.</div>
       <div id="ocrStatus" class="hint" style="display:none"></div>
       <div id="ocrResult" style="display:none; margin-top:10px">
-        <img id="ocrPreview" alt="Print enviado" style="width:100%; max-height:220px; object-fit:contain; border-radius:10px; background:#121418">
-        <table class="breakdown" id="ocrTabela" style="margin-top:8px"></table>
+        <table class="breakdown" id="ocrTabela"></table>
       </div>
     </div>
 
@@ -705,22 +704,15 @@
   }
 
   function mostrarOCR(res) {
-    const soma = (k) => res.cores.reduce((s, c) => s + (c[k] || 0), 0);
-    const total = soma('total');
+    const total = res.cores.reduce((s, c) => s + c.total, 0);
     const fmtg = (v) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' g';
     const suspeitas = res.cores.filter(c => !c.ok).length;
-    const pct = (v) => total ? ` <span class="muted" style="font-size:12px">${Math.round(v / total * 100)}%</span>` : '';
     $('#ocrTabela').innerHTML =
-      res.cores.map((c, i) => `<tr><td>Cor ${i + 1}${c.ok ? '' : ' <span style="color:var(--warn)">⚠ conferir</span>'}</td><td>${fmtg(c.total)}</td></tr>`).join('') +
-      (res.cores.some(c => c.modelo != null) ? `
-        <tr><td class="muted">Modelo</td><td class="muted">${fmtg(soma('modelo'))}${pct(soma('modelo'))}</td></tr>
-        <tr><td class="muted">Suporte</td><td class="muted">${fmtg(soma('suporte'))}${pct(soma('suporte'))}</td></tr>
-        <tr><td class="muted">Torre de purga</td><td class="muted">${fmtg(soma('torre'))}${pct(soma('torre'))}</td></tr>` : '') +
       `<tr class="total"><td>Filamento total</td><td>${fmtg(total)}</td></tr>
-       <tr><td>Tempo</td><td>${res.tempo ? `${res.tempo.h} h ${res.tempo.m} min` : '<span style="color:var(--warn)">não encontrado</span>'}</td></tr>`;
+       <tr class="total"><td>Tempo</td><td>${res.tempo ? `${res.tempo.h} h ${res.tempo.m} min` : '<span style="color:var(--warn)">não encontrado</span>'}</td></tr>`;
     $('#ocrResult').style.display = 'block';
     const avisos = [];
-    if (suspeitas) avisos.push(`${suspeitas} cor(es) com soma que não fecha: confira com o print.`);
+    if (suspeitas) avisos.push('Parte do print pode ter sido lida errado: confira o total com o print.');
     if (!res.tempo) avisos.push('Tempo não encontrado: digite abaixo.');
     status(avisos.length ? '⚠ ' + avisos.join(' ') : '✓ Lido. Confira os valores com o print.', !!avisos.length);
   }
@@ -736,9 +728,7 @@
     if (!file || !file.type.startsWith('image/')) { toast('Envie uma imagem'); return; }
     const btn = $('#btnImagem');
     btn.disabled = true;
-    $('#ocrPreview').src = URL.createObjectURL(file);
-    $('#ocrResult').style.display = 'block';
-    $('#ocrTabela').innerHTML = '';
+    $('#ocrResult').style.display = 'none';
     try {
       status('Carregando o leitor de imagem… (só demora na primeira vez)');
       await carregarTesseract();
