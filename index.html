@@ -112,6 +112,20 @@
   <!-- ============ CALCULAR ============ -->
   <section class="view active" id="view-calc">
     <div class="card">
+      <h2>Ler do fatiador</h2>
+      <div class="btns" style="margin-top:0">
+        <button class="btn primary" id="btnImagem">Enviar print do fatiador</button>
+      </div>
+      <input type="file" id="fileImagem" accept="image/*" hidden>
+      <div class="hint">Print da tabela de filamentos (Model / Support / Tower / Total) com o "Total time". Os pesos são somados e o tempo é preenchido sozinho. No computador, também dá para colar a imagem com Ctrl+V.</div>
+      <div id="ocrStatus" class="hint" style="display:none"></div>
+      <div id="ocrResult" style="display:none; margin-top:10px">
+        <img id="ocrPreview" alt="Print enviado" style="width:100%; max-height:220px; object-fit:contain; border-radius:10px; background:#121418">
+        <table class="breakdown" id="ocrTabela" style="margin-top:8px"></table>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>Peça</h2>
       <label for="pNome">Nome do produto</label>
       <input id="pNome" type="text" placeholder="Ex.: Suporte de headset">
@@ -582,6 +596,188 @@
     if (!confirm('Voltar todas as configurações para o padrão? Os produtos salvos não são apagados.')) return;
     cfg = structuredClone(DEFAULT_CFG); salvarCfg(); renderConfig(); toast('Configurações restauradas');
   };
+
+  // ---------- leitura do print do fatiador (OCR) ----------
+  const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+  let tesseractPromise = null;
+  function carregarTesseract() {
+    if (window.Tesseract) return Promise.resolve();
+    if (!tesseractPromise) {
+      tesseractPromise = new Promise((ok, erro) => {
+        const s = document.createElement('script');
+        s.src = TESSERACT_URL; s.onload = ok;
+        s.onerror = () => { tesseractPromise = null; erro(new Error('Sem internet para carregar o leitor de imagem')); };
+        document.head.appendChild(s);
+      });
+    }
+    return tesseractPromise;
+  }
+
+  // Amplia, deixa em tons de cinza e, se o fundo for escuro, inverte: o OCR lê melhor texto preto no branco.
+  async function prepararImagem(file) {
+    const bmp = await createImageBitmap(file);
+    const escala = Math.min(3, Math.max(1, 1800 / bmp.width));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * escala); c.height = Math.round(bmp.height * escala);
+    const ctx = c.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bmp, 0, 0, c.width, c.height);
+    const img = ctx.getImageData(0, 0, c.width, c.height), d = img.data;
+    let soma = 0;
+    for (let i = 0; i < d.length; i += 4) soma += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const escuro = soma / (d.length / 4) < 128;
+    for (let i = 0; i < d.length; i += 4) {
+      let y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      if (escuro) y = 255 - y;
+      y = y > 170 ? 255 : y < 90 ? 0 : (y - 90) * 255 / 80; // reforça o contraste
+      d[i] = d[i + 1] = d[i + 2] = y;
+    }
+    ctx.putImageData(img, 0, 0);
+    return c;
+  }
+
+  // Extrai do texto do OCR: grupos de pesos (modelo, suporte, torre, total) e o tempo total.
+  function interpretarFatiador(texto) {
+    const linhas = texto.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    // Os pesos sempre têm 2 casas decimais. O OCR às vezes perde a vírgula ("4326g" = 43,26)
+    // ou lê o "g" como 9 ("11,059" = 11,05). Cada token vira uma lista de valores possíveis.
+    const candidatos = (tok) => {
+      const m = tok.match(/(\d+)\s*[,.]\s*(\d{2})/);
+      if (m) return [parseFloat(m[1] + '.' + m[2])];
+      const dig = tok.replace(/\D/g, '');
+      if (!dig) return [];
+      const temG = /\d\s*[gq¢]/i.test(tok);
+      const c = [parseInt(dig, 10) / 100];
+      if (!temG && dig.length >= 3) c.push(parseInt(dig.slice(0, -1), 10) / 100);
+      return c;
+    };
+    const linhasNum = (l) => l.split(/\s+/).filter(t => /\d/.test(t)).map(candidatos).filter(c => c.length);
+    // Escolhe, entre as combinações, a que faz modelo + suporte + torre = total.
+    const resolver = (cands) => {
+      let melhor = null;
+      const rec = (i, acc) => {
+        if (melhor) return;
+        if (i === cands.length) {
+          const [a, b, c, d] = acc;
+          if (Math.abs(a + b + c - d) < 0.06) melhor = acc.slice();
+          return;
+        }
+        for (const v of cands[i]) { acc.push(v); rec(i + 1, acc); acc.pop(); }
+      };
+      rec(0, []);
+      return melhor;
+    };
+    const pesos = [];
+    let tempo = null;
+
+    for (const l of linhas) {
+      if (/time|tempo/i.test(l)) {
+        const t = l.replace(/^.*?(time|tempo)\s*:?/i, '');
+        const dd = t.match(/(\d+)\s*d/i), hh = t.match(/(\d+)\s*h/i), mm = t.match(/(\d+)\s*m(?!\w*[,.]\d)/i), ss = t.match(/(\d+)\s*s/i);
+        if (dd || hh || mm) tempo = { h: (dd ? +dd[1] * 24 : 0) + (hh ? +hh[1] : 0), m: mm ? +mm[1] : 0, s: ss ? +ss[1] : 0 };
+        continue;
+      }
+      if (/cost|custo/i.test(l)) continue;
+      // linha de metros (números seguidos de "m"): ignora
+      if ((l.match(/\d\s*m\b/gi) || []).length >= 2) continue;
+      const nums = linhasNum(l);
+      if (nums.length < 2) continue;
+      pesos.push(nums);
+    }
+
+    // Cada linha de gramas completa tem 4 valores; o último é o total da cor.
+    const cores = [];
+    for (const n of pesos) {
+      if (n.length >= 4) {
+        const r = resolver(n.slice(-4));
+        if (r) {
+          const [modelo, suporte, torre, total] = r;
+          cores.push({ modelo, suporte, torre, total, ok: true });
+        } else {
+          const [modelo, suporte, torre, total] = n.slice(-4).map(c => c[0]);
+          cores.push({ modelo, suporte, torre, total, ok: false });
+        }
+      } else {
+        cores.push({ modelo: null, suporte: null, torre: null, total: n[n.length - 1][0], ok: false });
+      }
+    }
+    return { cores, tempo };
+  }
+
+  function mostrarOCR(res) {
+    const soma = (k) => res.cores.reduce((s, c) => s + (c[k] || 0), 0);
+    const total = soma('total');
+    const fmtg = (v) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' g';
+    const suspeitas = res.cores.filter(c => !c.ok).length;
+    const pct = (v) => total ? ` <span class="muted" style="font-size:12px">${Math.round(v / total * 100)}%</span>` : '';
+    $('#ocrTabela').innerHTML =
+      res.cores.map((c, i) => `<tr><td>Cor ${i + 1}${c.ok ? '' : ' <span style="color:var(--warn)">⚠ conferir</span>'}</td><td>${fmtg(c.total)}</td></tr>`).join('') +
+      (res.cores.some(c => c.modelo != null) ? `
+        <tr><td class="muted">Modelo</td><td class="muted">${fmtg(soma('modelo'))}${pct(soma('modelo'))}</td></tr>
+        <tr><td class="muted">Suporte</td><td class="muted">${fmtg(soma('suporte'))}${pct(soma('suporte'))}</td></tr>
+        <tr><td class="muted">Torre de purga</td><td class="muted">${fmtg(soma('torre'))}${pct(soma('torre'))}</td></tr>` : '') +
+      `<tr class="total"><td>Filamento total</td><td>${fmtg(total)}</td></tr>
+       <tr><td>Tempo</td><td>${res.tempo ? `${res.tempo.h} h ${res.tempo.m} min` : '<span style="color:var(--warn)">não encontrado</span>'}</td></tr>`;
+    $('#ocrResult').style.display = 'block';
+    const avisos = [];
+    if (suspeitas) avisos.push(`${suspeitas} cor(es) com soma que não fecha: confira com o print.`);
+    if (!res.tempo) avisos.push('Tempo não encontrado: digite abaixo.');
+    status(avisos.length ? '⚠ ' + avisos.join(' ') : '✓ Lido. Confira os valores com o print.', !!avisos.length);
+  }
+
+  function status(msg, alerta) {
+    const el = $('#ocrStatus');
+    el.style.display = msg ? 'block' : 'none';
+    el.style.color = alerta ? 'var(--warn)' : 'var(--muted)';
+    el.textContent = msg;
+  }
+
+  async function lerImagem(file) {
+    if (!file || !file.type.startsWith('image/')) { toast('Envie uma imagem'); return; }
+    const btn = $('#btnImagem');
+    btn.disabled = true;
+    $('#ocrPreview').src = URL.createObjectURL(file);
+    $('#ocrResult').style.display = 'block';
+    $('#ocrTabela').innerHTML = '';
+    try {
+      status('Carregando o leitor de imagem… (só demora na primeira vez)');
+      await carregarTesseract();
+      const canvas = await prepararImagem(file);
+      status('Lendo o print…');
+      const { data } = await Tesseract.recognize(canvas, 'eng', {
+        logger: (m) => { if (m.status === 'recognizing text') status(`Lendo o print… ${Math.round(m.progress * 100)}%`); }
+      });
+      const res = interpretarFatiador(data.text);
+      window.__ocrTexto = data.text; // para conferência no console
+      if (!res.cores.length) {
+        status('Não encontrei pesos em gramas nesse print. Use o print da tabela de filamentos do fatiador.', true);
+        return;
+      }
+      const total = res.cores.reduce((s, c) => s + c.total, 0);
+      $('#pPeso').value = Math.round(total * 100) / 100;
+      if (res.tempo) {
+        $('#pHoras').value = res.tempo.h;
+        $('#pMin').value = res.tempo.m + (res.tempo.s >= 30 ? 1 : 0);
+      }
+      atualizar();
+      mostrarOCR(res);
+    } catch (e) {
+      status('Erro ao ler a imagem: ' + e.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  $('#btnImagem').onclick = () => $('#fileImagem').click();
+  $('#fileImagem').onchange = (e) => { lerImagem(e.target.files[0]); e.target.value = ''; };
+  document.addEventListener('paste', (e) => {
+    const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+    if (!item) return;
+    e.preventDefault();
+    document.querySelector('nav.tabs button[data-view="calc"]').click();
+    lerImagem(item.getAsFile());
+  });
+  window.__lerImagem = lerImagem;
 
   // ---------- início ----------
   renderConfig();
