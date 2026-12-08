@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14161a">
 <title>3DCalc — Custo de Impressão 3D</title>
+<meta name="claude:search" content="Calculadora de custo e preço de venda de peças impressas em 3D, em português, para celular e computador. Você informa ou envia o print do fatiador com peso do filamento e tempo de impressão, e ela soma filamento, energia, perdas, mão de obra e extras e aplica o markup. Tem lista de produtos salvos, exportação em CSV e backup. Tema escuro com destaque verde.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
 <style>
   :root {
     --bg: #14161a; --card: #1e2127; --line: #2c3038; --text: #e8eaee; --muted: #9aa1ad;
@@ -84,6 +86,12 @@
   }
   .toast.show { opacity: 1; }
   #printArea { display: none; }
+  .modal { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; padding: 20px; }
+  .modal.show { display: flex; }
+  .modal .box { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; max-width: 420px; width: 100%; }
+  .modal p { margin: 0 0 6px; }
+  header { display: flex; align-items: center; gap: 12px; }
+  header .grow { flex: 1; }
   @media print {
     body { background: #fff; color: #000; padding: 0; }
     header, nav.tabs, main, .pricebar, .toast { display: none !important; }
@@ -98,9 +106,22 @@
 <body>
 
 <header>
-  <h1>3DCalc</h1>
-  <p>Custo e preço de venda de peças impressas em 3D</p>
+  <div class="grow">
+    <h1>3DCalc</h1>
+    <p>Custo e preço de venda de peças impressas em 3D</p>
+  </div>
+  <button class="btn small" id="btnInstalar" hidden>Instalar no computador</button>
 </header>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true">
+  <div class="box">
+    <p id="modalMsg"></p>
+    <div class="btns">
+      <button class="btn" id="modalNao">Cancelar</button>
+      <button class="btn primary" id="modalSim">Confirmar</button>
+    </div>
+  </div>
+</div>
 
 <nav class="tabs">
   <button data-view="calc" class="active">Calcular</button>
@@ -310,7 +331,26 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 
   const load = (k, fb) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? fb; } catch { return fb; } };
-  const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+
+  // Recursos do artefato do Claude (quando a página roda como artefato); fora dele, tudo resolve null.
+  const capCache = {};
+  const cap = (nome) => capCache[nome] ??= (window.claude && typeof window.claude.use === 'function'
+    ? Promise.race([window.claude.use(nome), new Promise(r => setTimeout(() => r(null), 15000))]).catch(() => null)
+    : Promise.resolve(null));
+  const noArtefato = !!(window.claude && typeof window.claude.use === 'function');
+
+  // Confirmação dentro da página (confirm() não abre em artefato).
+  function confirmar(msg, sim = 'Confirmar') {
+    return new Promise((ok) => {
+      $('#modalMsg').textContent = msg;
+      $('#modalSim').textContent = sim;
+      $('#modal').classList.add('show');
+      const fim = (v) => { $('#modal').classList.remove('show'); $('#modalSim').onclick = $('#modalNao').onclick = null; ok(v); };
+      $('#modalSim').onclick = () => fim(true);
+      $('#modalNao').onclick = () => fim(false);
+    });
+  }
 
   let cfg = Object.assign(structuredClone(DEFAULT_CFG), load(KEY_CFG, {}));
   let produtos = load(KEY_PROD, []);
@@ -484,7 +524,7 @@
   }
 
   $('#busca').addEventListener('input', renderLista);
-  $('#lista').addEventListener('click', (e) => {
+  $('#lista').addEventListener('click', async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     const id = b.closest('.item').dataset.id;
     const p = produtos.find(x => x.id === id); if (!p) return;
@@ -494,7 +534,7 @@
       $('#btnSalvar').textContent = 'Atualizar produto';
       document.querySelector('nav.tabs button[data-view="calc"]').click();
     } else if (b.dataset.act === 'del') {
-      if (!confirm(`Excluir "${p.nome}"?`)) return;
+      if (!(await confirmar(`Excluir "${p.nome}"?`, 'Excluir'))) return;
       produtos = produtos.filter(x => x.id !== id);
       if (editandoId === id) { editandoId = null; $('#btnSalvar').textContent = 'Salvar produto'; }
       save(KEY_PROD, produtos);
@@ -502,7 +542,13 @@
     }
   });
 
-  function baixar(nome, conteudo, tipo) {
+  async function baixar(nome, conteudo, tipo) {
+    if (noArtefato) {
+      const dl = await cap('downloads');
+      if (!dl) { toast('Download indisponível aqui'); return; }
+      try { await dl.save({ filename: nome, data: conteudo }); } catch { toast('Download cancelado'); }
+      return;
+    }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
     a.download = nome; document.body.appendChild(a); a.click();
@@ -532,7 +578,7 @@
     try {
       const data = JSON.parse(await file.text());
       if (!data || !Array.isArray(data.produtos) || typeof data.config !== 'object') throw new Error();
-      if (!confirm(`Restaurar ${data.produtos.length} produto(s) e as configurações do backup? Os dados atuais serão substituídos.`)) return;
+      if (!(await confirmar(`Restaurar ${data.produtos.length} produto(s) e as configurações do backup? Os dados atuais serão substituídos.`, 'Restaurar'))) return;
       cfg = Object.assign(structuredClone(DEFAULT_CFG), data.config);
       produtos = data.produtos;
       save(KEY_CFG, cfg); save(KEY_PROD, produtos);
@@ -542,11 +588,20 @@
     e.target.value = '';
   };
 
-  $('#btnImprimir').onclick = () => {
+  $('#btnImprimir').onclick = async () => {
     if (!produtos.length) { toast('Nenhum produto salvo'); return; }
     const rows = produtos.map(p => { const r = calcular(p); return `<tr><td>${esc(p.nome)}</td><td>${esc(r.mat.nome)}</td><td class="num">${brl(r.custo)}</td><td class="num">${brl(r.preco)}</td></tr>`; }).join('');
     $('#printArea').innerHTML = `<h1>Tabela de preços</h1><div>${new Date().toLocaleDateString('pt-BR')}</div>
       <table><thead><tr><th>Produto</th><th>Material</th><th class="num">Custo</th><th class="num">Preço</th></tr></thead><tbody>${rows}</tbody></table>`;
+    if (noArtefato) {
+      const desk = await cap('desktop');
+      if (desk?.window?.print) { try { await desk.window.print(); } catch { toast('Não foi possível imprimir agora'); } return; }
+      // No artefato do navegador a impressão é bloqueada: copia a tabela para colar no Excel/WhatsApp.
+      const TAB = String.fromCharCode(9), NL = String.fromCharCode(10);
+      const txt = [['Produto', 'Material', 'Custo', 'Preço'].join(TAB), ...produtos.map(p => { const r = calcular(p); return [p.nome, r.mat.nome, brl(r.custo), brl(r.preco)].join(TAB); })].join(NL);
+      try { await navigator.clipboard.writeText(txt); toast('Tabela copiada'); } catch { toast('Não foi possível copiar'); }
+      return;
+    }
     window.print();
   };
 
@@ -591,8 +646,8 @@
   $('#cArred').addEventListener('change', () => { cfg.arred = $('#cArred').value; salvarCfg(); });
   $('#addImpressora').onclick = () => { cfg.impressoras.push({ id: uid(), nome: 'Nova impressora', watts: 120 }); salvarCfg(); renderConfig(); };
   $('#addMaterial').onclick = () => { cfg.materiais.push({ id: uid(), nome: 'PETG', precoKg: 95 }); salvarCfg(); renderConfig(); };
-  $('#btnReset').onclick = () => {
-    if (!confirm('Voltar todas as configurações para o padrão? Os produtos salvos não são apagados.')) return;
+  $('#btnReset').onclick = async () => {
+    if (!(await confirmar('Voltar todas as configurações para o padrão? Os produtos salvos não são apagados.', 'Restaurar padrão'))) return;
     cfg = structuredClone(DEFAULT_CFG); salvarCfg(); renderConfig(); toast('Configurações restauradas');
   };
 
@@ -724,21 +779,59 @@
     el.textContent = msg;
   }
 
+  async function lerComClaude(file) {
+    const sample = await cap('sample');
+    if (!sample) return null;
+    try { const lim = await sample.limits(); if (!lim?.images) return null; } catch { return null; }
+    const prompt = `A imagem é um print da tabela de filamentos de um fatiador de impressão 3D (colunas Model, Support, Tower, Total, uma linha por filamento, com metros em cima e gramas embaixo) e do "Total time".
+Leia SÓ os valores em gramas (g) de cada filamento e o tempo total. Não invente valores: se algo não aparecer, use null.
+Responda apenas com JSON neste formato, números com ponto decimal:
+{"cores":[{"modelo":76.93,"suporte":11.05,"torre":21.99,"total":109.97}],"tempo":{"dias":1,"horas":22,"minutos":15,"segundos":0}}`;
+    let v;
+    try {
+      v = await sample.json(prompt, { images: [file], modelTier: 'default' });
+    } catch (e) {
+      if (e?.code === 'not_granted') return null;
+      if (e?.code === 'rate_limited') throw new Error('muitas leituras seguidas, tente daqui a pouco');
+      throw new Error(e?.message || 'falha na leitura');
+    }
+    const n = (x) => (typeof x === 'number' && isFinite(x) ? x : (isFinite(parseFloat(x)) ? parseFloat(x) : null));
+    const cores = (Array.isArray(v?.cores) ? v.cores : []).map(c => {
+      const modelo = n(c?.modelo), suporte = n(c?.suporte), torre = n(c?.torre);
+      let total = n(c?.total);
+      if (total == null && modelo != null) total = (modelo || 0) + (suporte || 0) + (torre || 0);
+      const ok = total != null && modelo != null && Math.abs((modelo || 0) + (suporte || 0) + (torre || 0) - total) < 0.06;
+      return { modelo, suporte, torre, total: total || 0, ok };
+    }).filter(c => c.total > 0);
+    const t = v?.tempo;
+    const tempo = t && [t.dias, t.horas, t.minutos].some(x => n(x) != null)
+      ? { h: (n(t.dias) || 0) * 24 + (n(t.horas) || 0), m: n(t.minutos) || 0, s: n(t.segundos) || 0 } : null;
+    return { cores, tempo };
+  }
+
   async function lerImagem(file) {
     if (!file || !file.type.startsWith('image/')) { toast('Envie uma imagem'); return; }
     const btn = $('#btnImagem');
     btn.disabled = true;
     $('#ocrResult').style.display = 'none';
     try {
-      status('Carregando o leitor de imagem… (só demora na primeira vez)');
-      await carregarTesseract();
-      const canvas = await prepararImagem(file);
-      status('Lendo o print…');
-      const { data } = await Tesseract.recognize(canvas, 'eng', {
-        logger: (m) => { if (m.status === 'recognizing text') status(`Lendo o print… ${Math.round(m.progress * 100)}%`); }
-      });
-      const res = interpretarFatiador(data.text);
-      window.__ocrTexto = data.text; // para conferência no console
+      let res = null;
+      if (noArtefato) {
+        // No artefato, o próprio Claude lê o print (o leitor OCR não carrega lá).
+        status('Lendo o print com o Claude…');
+        res = await lerComClaude(file);
+        if (!res) { status('Leitura pelo Claude indisponível aqui. Digite o peso e o tempo abaixo.', true); return; }
+      } else {
+        status('Carregando o leitor de imagem… (só demora na primeira vez)');
+        await carregarTesseract();
+        const canvas = await prepararImagem(file);
+        status('Lendo o print…');
+        const { data } = await Tesseract.recognize(canvas, 'eng', {
+          logger: (m) => { if (m.status === 'recognizing text') status(`Lendo o print… ${Math.round(m.progress * 100)}%`); }
+        });
+        res = interpretarFatiador(data.text);
+        window.__ocrTexto = data.text; // para conferência no console
+      }
       if (!res.cores.length) {
         status('Não encontrei pesos em gramas nesse print. Use o print da tabela de filamentos do fatiador.', true);
         return;
@@ -768,6 +861,35 @@
     lerImagem(item.getAsFile());
   });
   window.__lerImagem = lerImagem;
+
+  // ---------- app de computador (artefato instalado pelo Claude) ----------
+  function desenharIcone() {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#14161a'; g.beginPath(); g.roundRect(0, 0, 256, 256, 56); g.fill();
+    // bico da impressora
+    g.fillStyle = '#3ddc84';
+    g.fillRect(78, 46, 100, 46);
+    g.beginPath(); g.moveTo(102, 92); g.lineTo(154, 92); g.lineTo(128, 128); g.closePath(); g.fill();
+    // camadas impressas
+    g.fillStyle = '#e8eaee';
+    [[56, 150, 144], [68, 176, 120], [80, 202, 96]].forEach(([x, y, w]) => { g.beginPath(); g.roundRect(x, y, w, 18, 6); g.fill(); });
+    return c.toDataURL('image/png');
+  }
+
+  if (noArtefato) {
+    cap('desktop').then(async (desk) => {
+      if (!desk) return;
+      if (desk.window) { desk.app?.dock?.setIcon(desenharIcone()).catch(() => {}); return; }
+      const btn = $('#btnInstalar');
+      const oferecer = (estado) => {
+        if (estado === 'available') { btn.textContent = 'Instalar no computador'; btn.hidden = false; btn.onclick = () => desk.install.request().then(oferecer, () => {}); }
+        else if (estado === 'installed' && desk.install.open) { btn.textContent = 'Abrir app'; btn.hidden = false; btn.onclick = () => desk.install.open().then(() => {}, () => {}); }
+        else if (estado === 'installed') { btn.hidden = true; }
+      };
+      try { oferecer(await desk.install.state()); } catch {}
+    });
+  }
 
   // ---------- início ----------
   renderConfig();
