@@ -186,11 +186,12 @@
       <div class="btns"><button class="btn small" id="addFilamento">+ Filamento</button></div>
       <div class="hint">Peso e tempo do fatiador para a placa inteira. Peça com mais de um material? Adicione um filamento por material. Se a placa tem várias peças iguais, informe quantas: o custo é dividido entre elas.</div>
 
-      <label>Tempo de impressão</label>
-      <div class="row">
-        <input id="pHoras" type="number" inputmode="numeric" min="0" step="1" placeholder="horas">
-        <input id="pMin" type="number" inputmode="numeric" min="0" step="1" placeholder="minutos">
+      <div class="row3">
+        <div><label for="pDias">Dias</label><input id="pDias" type="number" inputmode="numeric" min="0" step="1" placeholder="0"></div>
+        <div><label for="pHoras">Horas</label><input id="pHoras" type="number" inputmode="numeric" min="0" step="1" placeholder="0"></div>
+        <div><label for="pMin">Minutos</label><input id="pMin" type="number" inputmode="numeric" min="0" step="1" placeholder="0"></div>
       </div>
+      <div class="hint">Tempo de impressão, como o fatiador mostra (ex.: 1d18h1m = 1 dia, 18 horas e 1 minuto).</div>
     </div>
 
     <div class="card">
@@ -633,7 +634,7 @@
     const imp = cfg.impressoras.find(i => i.id === p.impressora) || cfg.impressoras[0] || { watts: 0, nome: '—' };
     const mats = p.filamentos.map(f => cfg.materiais.find(m => m.id === f.material) || cfg.materiais[0] || { precoKg: 0, nome: '—' });
     const qtd = Math.max(1, Math.round(num(p.qtd)) || 1);
-    const horas = num(p.horas) + num(p.min) / 60;
+    const horas = num(p.dias) * 24 + num(p.horas) + num(p.min) / 60;
     const fator = 1 + num(cfg.falha) / 100;
 
     const peso = pesoTotal(p);
@@ -668,7 +669,7 @@
   }
 
   // ---------- formulário ----------
-  const campos = ['pNome', 'pImpressora', 'pQtd', 'pHoras', 'pMin', 'pMaoObra'];
+  const campos = ['pNome', 'pImpressora', 'pQtd', 'pDias', 'pHoras', 'pMin', 'pMaoObra'];
   // campo da tela -> chave em venda
   const CAMPOS_VENDA = {
     vModo: 'modo', vValor: 'valor', vImposto: 'imposto', vPromo: 'promo',
@@ -724,6 +725,7 @@
         material: r.querySelector('select').value, peso: r.querySelector('input').value
       })),
       qtd: $('#pQtd').value || 1,
+      dias: $('#pDias').value,
       horas: $('#pHoras').value,
       min: $('#pMin').value,
       maoObra: $('#pMaoObra').value,
@@ -739,7 +741,10 @@
     $('#pNome').value = p.nome || '';
     $('#pImpressora').value = p.impressora || cfg.impressoras[0]?.id || '';
     $('#pQtd').value = p.qtd || 1;
-    $('#pHoras').value = p.horas || '';
+    // Produtos antigos guardavam tudo em horas (ex.: 46 h): mostra como dias + horas.
+    const hTot = num(p.dias) * 24 + num(p.horas);
+    $('#pDias').value = hTot >= 24 ? Math.floor(hTot / 24) : (p.dias || '');
+    $('#pHoras').value = hTot >= 24 ? (hTot % 24 || '') : (p.horas || '');
     $('#pMin').value = p.min || '';
     $('#pMaoObra').value = p.maoObra || '';
     $('#filamentos').innerHTML = '';
@@ -878,7 +883,7 @@
   $('#btnSalvar').onclick = () => {
     const p = lerForm();
     if (!p.nome) { toast('Dê um nome ao produto'); $('#pNome').focus(); return; }
-    if (!pesoTotal(p) && !num(p.horas) && !num(p.min)) { toast('Informe peso e tempo'); return; }
+    if (!pesoTotal(p) && !num(p.dias) && !num(p.horas) && !num(p.min)) { toast('Informe peso e tempo'); return; }
     const agora = new Date().toISOString();
     if (editandoId && produtos.some(x => x.id === editandoId)) {
       produtos = produtos.map(x => x.id === editandoId ? { ...x, ...p, atualizado: agora } : x);
@@ -1207,13 +1212,15 @@
   }
   window.__semLinhaTotal = semLinhaTotal;
 
+  const fmtTempo = (h, m) => [h >= 24 ? `${Math.floor(h / 24)} d` : '', `${h % 24} h`, `${m} min`].filter(Boolean).join(' ');
+
   function mostrarOCR(res) {
     const total = res.cores.reduce((s, c) => s + c.total, 0);
     const fmtg = (v) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' g';
     const suspeitas = res.cores.filter(c => !c.ok).length;
     $('#ocrTabela').innerHTML =
       `<tr class="total"><td>Filamento total</td><td>${fmtg(total)}</td></tr>
-       <tr class="total"><td>Tempo</td><td>${res.tempo ? `${res.tempo.h} h ${res.tempo.m} min` : '<span style="color:var(--warn)">não encontrado</span>'}</td></tr>`;
+       <tr class="total"><td>Tempo</td><td>${res.tempo ? fmtTempo(res.tempo.h, res.tempo.m) : '<span style="color:var(--warn)">não encontrado</span>'}</td></tr>`;
     $('#ocrResult').style.display = 'block';
     const avisos = [];
     if (suspeitas) avisos.push('Parte do print pode ter sido lida errado: confira o total com o print.');
@@ -1292,7 +1299,8 @@ Responda apenas com JSON neste formato, números com ponto decimal:
       $('#filamentos').innerHTML = '';
       addFilamentoRow(mat1, Math.round(total * 100) / 100);
       if (res.tempo) {
-        $('#pHoras').value = res.tempo.h;
+        $('#pDias').value = Math.floor(res.tempo.h / 24) || '';
+        $('#pHoras').value = res.tempo.h % 24;
         $('#pMin').value = res.tempo.m + (res.tempo.s >= 30 ? 1 : 0);
       }
       atualizar();
