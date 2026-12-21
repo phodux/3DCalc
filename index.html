@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14161a">
 <title>3DCalc — Custo de Impressão 3D</title>
-<meta name="claude:search" content="Calculadora de custo e preço de venda de peças impressas em 3D, em português, para celular e computador. Você informa ou envia o print do fatiador com peso do filamento e tempo de impressão, e ela soma filamento, energia, perdas, mão de obra e extras e aplica o markup. Tem lista de produtos salvos, exportação em CSV e backup. Tema escuro com destaque verde.">
+<meta name="claude:search" content="Calculadora de custo e preço de venda de peças impressas em 3D, em português, para celular e computador. Você informa ou envia o print do fatiador com peso do filamento e tempo de impressão, e ela soma filamento, energia, depreciação da impressora, perdas, mão de obra e extras e aplica o markup. Tem lista de produtos salvos, exportação em CSV e backup. Tema escuro com destaque verde.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
 <style>
   :root {
@@ -56,6 +56,9 @@
   .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
   .btns .btn { flex: 1; }
   .extra { display: grid; grid-template-columns: 1fr 96px 40px; gap: 8px; margin-top: 8px; }
+  .imp { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .imp:last-child { border-bottom: none; }
+  .imp label { margin-top: 8px; }
   .extra button { border-radius: 10px; border: 1px solid var(--line); background: #262a31; color: var(--danger); font-size: 18px; }
   table.breakdown { width: 100%; border-collapse: collapse; font-size: 15px; }
   table.breakdown td { padding: 7px 0; border-bottom: 1px solid var(--line); }
@@ -239,7 +242,7 @@
       <h2>Impressoras</h2>
       <div id="listaImpressoras"></div>
       <div class="btns"><button class="btn small" id="addImpressora">+ Impressora</button></div>
-      <div class="hint">Consumo médio durante a impressão, em watts. Valores iniciais são estimativas para PLA; um medidor de tomada dá o número exato.</div>
+      <div class="hint">Consumo médio durante a impressão, em watts (um medidor de tomada dá o número exato). Depreciação = preço pago ÷ vida útil em horas, cobrada por hora de impressão. Os valores iniciais são estimativas: ajuste para os seus.</div>
     </div>
 
     <div class="card">
@@ -316,8 +319,8 @@
     markup: 3,
     arred: 'none',
     impressoras: [
-      { id: 'ff-c5', nome: 'Flashforge Creator 5', watts: 200 },
-      { id: 'bambu-a1', nome: 'Bambu Lab A1', watts: 95 }
+      { id: 'ff-c5', nome: 'Flashforge Creator 5', watts: 200, preco: 8000, vida: 5000 },
+      { id: 'bambu-a1', nome: 'Bambu Lab A1', watts: 95, preco: 4000, vida: 5000 }
     ],
     materiais: [
       { id: 'pla', nome: 'PLA', precoKg: 85 }
@@ -352,7 +355,16 @@
     });
   }
 
-  let cfg = Object.assign(structuredClone(DEFAULT_CFG), load(KEY_CFG, {}));
+  // Configurações salvas antes da depreciação não têm preço/vida útil: completa com o padrão da mesma impressora.
+  function migrarCfg(c) {
+    (c.impressoras || []).forEach(i => {
+      const d = DEFAULT_CFG.impressoras.find(x => x.id === i.id);
+      if (i.preco === undefined) i.preco = d ? d.preco : 0;
+      if (i.vida === undefined) i.vida = d ? d.vida : 5000;
+    });
+    return c;
+  }
+  let cfg = migrarCfg(Object.assign(structuredClone(DEFAULT_CFG), load(KEY_CFG, {})));
   let produtos = load(KEY_PROD, []);
   let editandoId = null;
 
@@ -389,13 +401,15 @@
 
     const filamento = num(p.peso) / 1000 * num(mat.precoKg) / qtd;
     const energia = num(imp.watts) / 1000 * horas * num(cfg.kwh) / qtd;
-    const perdas = (filamento + energia) * (fator - 1);
+    const vida = num(imp.vida);
+    const depreciacao = vida > 0 ? num(imp.preco) / vida * horas / qtd : 0;
+    const perdas = (filamento + energia + depreciacao) * (fator - 1);
     const maoObra = num(p.maoObra) / 60 * num(cfg.hora) / qtd;
     const extras = (p.extras || []).reduce((s, e) => s + num(e.valor), 0);
-    const custo = filamento + energia + perdas + maoObra + extras;
+    const custo = filamento + energia + depreciacao + perdas + maoObra + extras;
     const precoBruto = custo * num(cfg.markup);
     const preco = arredondar(precoBruto);
-    return { imp, mat, qtd, horas, filamento, energia, perdas, maoObra, extras, custo, preco, lucro: preco - custo };
+    return { imp, mat, qtd, horas, filamento, energia, depreciacao, perdas, maoObra, extras, custo, preco, lucro: preco - custo };
   }
 
   // ---------- formulário ----------
@@ -458,6 +472,7 @@
     const linhas = [
       ['Filamento', `${num(p.peso) / r.qtd ? (num(p.peso) / r.qtd).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' g' : ''}`, r.filamento],
       ['Energia', `${r.imp.watts} W · ${(r.horas / r.qtd).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} h`, r.energia],
+      ['Depreciação', num(r.imp.vida) > 0 ? `${brl(num(r.imp.preco) / num(r.imp.vida))}/h` : '', r.depreciacao],
       ['Perdas por falha', `${num(cfg.falha)}%`, r.perdas],
       ['Mão de obra', r.maoObra ? `${brl(num(cfg.hora))}/h` : '', r.maoObra],
       ['Extras', '', r.extras],
@@ -559,11 +574,11 @@
   $('#btnCSV').onclick = () => {
     if (!produtos.length) { toast('Nenhum produto salvo'); return; }
     const f = (v) => v.toFixed(2).replace('.', ',');
-    const head = ['Produto', 'Material', 'Impressora', 'Peso por peça (g)', 'Horas por peça', 'Filamento', 'Energia', 'Perdas', 'Mão de obra', 'Extras', 'Custo', 'Preço', 'Lucro'];
+    const head = ['Produto', 'Material', 'Impressora', 'Peso por peça (g)', 'Horas por peça', 'Filamento', 'Energia', 'Depreciação', 'Perdas', 'Mão de obra', 'Extras', 'Custo', 'Preço', 'Lucro'];
     const rows = produtos.map(p => {
       const r = calcular(p);
       return [p.nome, r.mat.nome, r.imp.nome, f(num(p.peso) / r.qtd), f(r.horas / r.qtd),
-        f(r.filamento), f(r.energia), f(r.perdas), f(r.maoObra), f(r.extras), f(r.custo), f(r.preco), f(r.lucro)];
+        f(r.filamento), f(r.energia), f(r.depreciacao), f(r.perdas), f(r.maoObra), f(r.extras), f(r.custo), f(r.preco), f(r.lucro)];
     });
     const csv = [head, ...rows].map(l => l.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
     baixar(`3dcalc-produtos-${hoje()}.csv`, '﻿' + csv, 'text/csv;charset=utf-8');
@@ -579,7 +594,7 @@
       const data = JSON.parse(await file.text());
       if (!data || !Array.isArray(data.produtos) || typeof data.config !== 'object') throw new Error();
       if (!(await confirmar(`Restaurar ${data.produtos.length} produto(s) e as configurações do backup? Os dados atuais serão substituídos.`, 'Restaurar'))) return;
-      cfg = Object.assign(structuredClone(DEFAULT_CFG), data.config);
+      cfg = migrarCfg(Object.assign(structuredClone(DEFAULT_CFG), data.config));
       produtos = data.produtos;
       save(KEY_CFG, cfg); save(KEY_PROD, produtos);
       renderConfig(); preencherSelects(); renderLista(); atualizar();
@@ -625,16 +640,50 @@
 
   function salvarCfg() { save(KEY_CFG, cfg); preencherSelects(); atualizar(); }
 
+  // Impressora: nome, consumo, preço pago e vida útil (para a depreciação por hora).
+  function renderImpressoras() {
+    const box = $('#listaImpressoras');
+    box.innerHTML = '';
+    cfg.impressoras.forEach((it, idx) => {
+      const r = document.createElement('div');
+      r.className = 'imp';
+      r.innerHTML = `
+        <div class="extra" style="grid-template-columns:1fr 40px;margin-top:0">
+          <input type="text" data-k="nome" placeholder="Nome" value="${esc(it.nome)}">
+          <button type="button" aria-label="Remover">×</button>
+        </div>
+        <div class="row3">
+          <div><label>Consumo (W)</label><input type="number" data-k="watts" inputmode="decimal" min="0" step="1" value="${esc(it.watts)}"></div>
+          <div><label>Preço pago (R$)</label><input type="number" data-k="preco" inputmode="decimal" min="0" step="1" value="${esc(it.preco)}"></div>
+          <div><label>Vida útil (h)</label><input type="number" data-k="vida" inputmode="numeric" min="0" step="100" value="${esc(it.vida)}"></div>
+        </div>
+        <div class="hint dep"></div>`;
+      const dep = r.querySelector('.dep');
+      const mostrarDep = () => {
+        dep.textContent = num(it.vida) > 0
+          ? `Depreciação: ${brl(num(it.preco) / num(it.vida))} por hora de impressão`
+          : 'Sem depreciação (vida útil em branco)';
+      };
+      r.querySelectorAll('input').forEach(inp => inp.addEventListener('input', () => {
+        it[inp.dataset.k] = inp.dataset.k === 'nome' ? inp.value : num(inp.value);
+        mostrarDep(); salvarCfg();
+      }));
+      r.querySelector('button').onclick = () => {
+        if (cfg.impressoras.length <= 1) { toast('Mantenha ao menos uma impressora'); return; }
+        cfg.impressoras.splice(idx, 1); salvarCfg(); renderConfig();
+      };
+      mostrarDep();
+      box.appendChild(r);
+    });
+  }
+
   function renderConfig() {
     $('#cKwh').value = cfg.kwh;
     $('#cFalha').value = cfg.falha;
     $('#cHora').value = cfg.hora;
     $('#cMarkup').value = cfg.markup;
     $('#cArred').value = cfg.arred;
-    listaEditavel($('#listaImpressoras'), cfg.impressoras, ['nome', 'watts'], salvarCfg, (i) => {
-      if (cfg.impressoras.length <= 1) { toast('Mantenha ao menos uma impressora'); return; }
-      cfg.impressoras.splice(i, 1); salvarCfg(); renderConfig();
-    });
+    renderImpressoras();
     listaEditavel($('#listaMateriais'), cfg.materiais, ['nome', 'precoKg'], salvarCfg, (i) => {
       if (cfg.materiais.length <= 1) { toast('Mantenha ao menos um material'); return; }
       cfg.materiais.splice(i, 1); salvarCfg(); renderConfig();
@@ -644,7 +693,7 @@
   [['cKwh', 'kwh'], ['cFalha', 'falha'], ['cHora', 'hora'], ['cMarkup', 'markup']].forEach(([id, k]) =>
     $('#' + id).addEventListener('input', () => { cfg[k] = num($('#' + id).value); salvarCfg(); }));
   $('#cArred').addEventListener('change', () => { cfg.arred = $('#cArred').value; salvarCfg(); });
-  $('#addImpressora').onclick = () => { cfg.impressoras.push({ id: uid(), nome: 'Nova impressora', watts: 120 }); salvarCfg(); renderConfig(); };
+  $('#addImpressora').onclick = () => { cfg.impressoras.push({ id: uid(), nome: 'Nova impressora', watts: 120, preco: 0, vida: 5000 }); salvarCfg(); renderConfig(); };
   $('#addMaterial').onclick = () => { cfg.materiais.push({ id: uid(), nome: 'PETG', precoKg: 95 }); salvarCfg(); renderConfig(); };
   $('#btnReset').onclick = async () => {
     if (!(await confirmar('Voltar todas as configurações para o padrão? Os produtos salvos não são apagados.', 'Restaurar padrão'))) return;

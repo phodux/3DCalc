@@ -5,7 +5,7 @@ Calculadora de custo e preço de venda para peças impressas em 3D. É uma pági
 ## Como usar
 
 1. Abra a página (pelo GitHub Pages ou abrindo o `index.html` no navegador).
-2. Em **Configurações**, ajuste o preço do kWh, o consumo das impressoras, o preço do filamento, a taxa de falha, o valor da sua hora e o markup.
+2. Em **Configurações**, ajuste o preço do kWh, o consumo, o preço pago e a vida útil das impressoras, o preço do filamento, a taxa de falha, o valor da sua hora e o markup.
 3. Em **Calcular**, toque em **Enviar print do fatiador** e escolha o print da tabela de filamentos (Model / Support / Tower / Total e "Total time"). A calculadora lê a imagem, soma o filamento de todas as cores e mostra só o filamento total e o tempo, já preenchendo os campos. No computador, dá para colar o print com Ctrl+V. A leitura (OCR, com [Tesseract.js](https://github.com/naptha/tesseract.js)) roda no próprio aparelho; na primeira vez ela baixa o leitor (alguns MB) e precisa de internet. Confira os valores com o print.
 
    Ou digite o peso (g) e o tempo que o fatiador mostra, o seu tempo de trabalho e os extras. O preço aparece na barra de baixo.
@@ -19,7 +19,8 @@ Os dados ficam no `localStorage` do navegador, só no aparelho onde foram digita
 |---|---|
 | Filamento | peso (g) ÷ 1000 × preço do kg ÷ peças na placa |
 | Energia | watts ÷ 1000 × horas × preço do kWh ÷ peças na placa |
-| Perdas por falha | (filamento + energia) × taxa de falha |
+| Depreciação | preço pago ÷ vida útil (h) × horas ÷ peças na placa |
+| Perdas por falha | (filamento + energia + depreciação) × taxa de falha |
 | Mão de obra | minutos ÷ 60 × R$/hora ÷ peças na placa |
 | Extras | soma dos extras (já por peça) |
 | **Custo** | soma de tudo acima |
@@ -30,8 +31,8 @@ Os dados ficam no `localStorage` do navegador, só no aparelho onde foram digita
 | Configuração | Padrão |
 |---|---|
 | kWh | R$ 0,95 (confira na sua conta: valor ÷ kWh do mês) |
-| Flashforge Creator 5 | 200 W (estimativa) |
-| Bambu Lab A1 | 95 W (estimativa, PLA) |
+| Flashforge Creator 5 | 200 W, R$ 8.000, vida útil 5.000 h (estimativas) |
+| Bambu Lab A1 | 95 W, R$ 4.000, vida útil 5.000 h (estimativas) |
 | PLA | R$ 85/kg |
 | Taxa de falha | 10% |
 | Mão de obra | R$ 25/h |
