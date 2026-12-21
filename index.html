@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14161a">
 <title>3DCalc — Custo de Impressão 3D</title>
-<meta name="claude:search" content="Calculadora de custo e preço de venda de peças impressas em 3D, em português, para celular e computador. Você informa ou envia o print do fatiador com peso do filamento e tempo de impressão, e ela soma filamento, energia, depreciação da impressora, perdas, mão de obra e extras e aplica o markup. Tem lista de produtos salvos, exportação em CSV e backup. Tema escuro com destaque verde.">
+<meta name="claude:search" content="Calculadora de custo e preço de venda de peças impressas em 3D, em português, para celular e computador. Você informa ou envia o print do fatiador com peso do filamento e tempo de impressão, e ela soma filamento (vários materiais), energia, depreciação da impressora, perdas, mão de obra e extras, e calcula o preço por markup, margem, lucro desejado ou preço alvo, com imposto, promoção e as taxas da venda direta, Mercado Livre, Shopee e TikTok Shop, mostrando lucro líquido, margem e ROAS. Tem lista de produtos salvos, exportação em CSV e backup. Tema escuro com destaque verde.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
 <style>
   :root {
@@ -93,6 +93,23 @@
   .modal.show { display: flex; }
   .modal .box { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; max-width: 420px; width: 100%; }
   .modal p { margin: 0 0 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+  .chips button { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: #262a31; color: var(--text); font-size: 13px; }
+  .seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .seg button { padding: 10px 4px; border-radius: 10px; border: 1px solid var(--line); background: #262a31; color: var(--muted); font-size: 13px; font-weight: 600; }
+  .seg button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  @media (max-width: 420px) { .seg { grid-template-columns: 1fr 1fr; } }
+  .canal { display: none; }
+  .canal.on { display: block; }
+  label.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; margin: 12px 0 4px; }
+  label.check input { width: 20px; height: 20px; accent-color: var(--accent); }
+  table.breakdown tr.sec td { color: var(--muted); font-size: 12px; padding-top: 14px; border-bottom: none; text-align: left; }
+  table.breakdown .neg { color: var(--danger); }
+  .roas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .roas div { background: #121418; border: 1px solid var(--line); border-radius: 10px; padding: 8px; text-align: center; }
+  .roas b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .roas span { font-size: 11px; color: var(--muted); }
+  .aviso { color: var(--warn); font-size: 13px; margin-top: 8px; }
   header { display: flex; align-items: center; gap: 12px; }
   header .grow { flex: 1; }
   @media print {
@@ -159,22 +176,15 @@
           <select id="pImpressora"></select>
         </div>
         <div>
-          <label for="pMaterial">Material</label>
-          <select id="pMaterial"></select>
-        </div>
-      </div>
-
-      <div class="row">
-        <div>
-          <label for="pPeso">Filamento (g)</label>
-          <input id="pPeso" type="number" inputmode="decimal" min="0" step="0.1" placeholder="0">
-        </div>
-        <div>
           <label for="pQtd">Peças nesta impressão</label>
           <input id="pQtd" type="number" inputmode="numeric" min="1" step="1" value="1">
         </div>
       </div>
-      <div class="hint">Peso e tempo do fatiador para a placa inteira. Se a placa tem várias peças iguais, informe quantas: o custo é dividido entre elas.</div>
+
+      <label>Filamentos (g)</label>
+      <div id="filamentos"></div>
+      <div class="btns"><button class="btn small" id="addFilamento">+ Filamento</button></div>
+      <div class="hint">Peso e tempo do fatiador para a placa inteira. Peça com mais de um material? Adicione um filamento por material. Se a placa tem várias peças iguais, informe quantas: o custo é dividido entre elas.</div>
 
       <label>Tempo de impressão</label>
       <div class="row">
@@ -192,14 +202,142 @@
 
     <div class="card">
       <h2>Extras <span class="muted" style="font-weight:400;font-size:13px">(por peça)</span></h2>
+      <div class="chips" id="rapidos"></div>
       <div id="extras"></div>
       <div class="btns"><button class="btn small" id="addExtra">+ Adicionar extra</button></div>
-      <div class="hint">Embalagem, ímãs, parafusos, tinta, etiqueta…</div>
+      <div class="hint">Toque num item rápido para adicionar (os valores ficam em Configurações) ou adicione à mão: ímãs, parafusos, tinta…</div>
+    </div>
+
+    <div class="card">
+      <h2>Preço de venda</h2>
+      <div class="row">
+        <div>
+          <label for="vModo">Como calcular</label>
+          <select id="vModo">
+            <option value="markup">Markup sobre o custo</option>
+            <option value="margem">Margem desejada</option>
+            <option value="lucro">Lucro desejado</option>
+            <option value="alvo">Tenho um preço alvo</option>
+          </select>
+        </div>
+        <div>
+          <label for="vValor" id="vValorLabel">Markup (×)</label>
+          <input id="vValor" type="number" inputmode="decimal" min="0" step="0.1">
+        </div>
+      </div>
+      <div class="hint" id="vModoHint"></div>
+      <div class="row">
+        <div>
+          <label for="vImposto">Imposto (%)</label>
+          <input id="vImposto" type="number" inputmode="decimal" min="0" step="0.1" placeholder="0">
+        </div>
+        <div>
+          <label for="vPromo">Desconto de promoção (%)</label>
+          <input id="vPromo" type="number" inputmode="decimal" min="0" max="90" step="1" placeholder="0">
+        </div>
+      </div>
+      <div class="hint">Imposto: ex. Simples Nacional 6–12%. Promoção: o preço de anúncio sobe para que, com o desconto, o resultado se mantenha.</div>
+    </div>
+
+    <div class="card">
+      <h2>Canal de venda</h2>
+      <div class="seg" id="vCanal">
+        <button data-v="direta">Venda direta</button>
+        <button data-v="ml">Mercado Livre</button>
+        <button data-v="shopee">Shopee</button>
+        <button data-v="tiktok">TikTok Shop</button>
+      </div>
+
+      <div class="canal" data-canal="direta">
+        <div class="row">
+          <div>
+            <label for="vPag">Forma de pagamento</label>
+            <select id="vPag">
+              <option value="pix">Pix</option>
+              <option value="debito">Débito</option>
+              <option value="credito">Crédito</option>
+              <option value="outra">Outra</option>
+            </select>
+          </div>
+          <div>
+            <label for="vTaxaPag">Taxa (%)</label>
+            <input id="vTaxaPag" type="number" inputmode="decimal" min="0" step="0.01">
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="vFrete">Frete</label>
+            <select id="vFrete">
+              <option value="cobrado">Cobrado do comprador</option>
+              <option value="gratis">Grátis (você paga)</option>
+            </select>
+          </div>
+          <div>
+            <label for="vEnvio">Custo do envio (R$)</label>
+            <input id="vEnvio" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0">
+          </div>
+        </div>
+      </div>
+
+      <div class="canal" data-canal="ml">
+        <div class="row">
+          <div>
+            <label for="vMlTipo">Tipo de anúncio</label>
+            <select id="vMlTipo">
+              <option value="classico">Clássico (10–16%)</option>
+              <option value="premium">Premium (15–19%)</option>
+            </select>
+          </div>
+          <div>
+            <label for="vMlCom">Comissão (%)</label>
+            <input id="vMlCom" type="number" inputmode="decimal" min="0" step="0.1">
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="vMlFixa">Tarifa fixa abaixo de R$ 79 (R$)</label>
+            <input id="vMlFixa" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0">
+          </div>
+          <div>
+            <label for="vMlFrete">Frete descontado (R$)</label>
+            <input id="vMlFrete" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0">
+          </div>
+        </div>
+        <div class="hint">A comissão depende da categoria e do tipo de anúncio; a tarifa fixa vale para anúncios abaixo de R$ 79. O ML desconta o frete da venda pela tabela de peso: confira os três valores no seu anúncio.</div>
+      </div>
+
+      <div class="canal" data-canal="shopee">
+        <div class="row">
+          <div>
+            <label for="vShConta">Tipo de conta</label>
+            <select id="vShConta">
+              <option value="cnpj">CNPJ</option>
+              <option value="cpf">CPF</option>
+            </select>
+          </div>
+          <div>
+            <label for="vShCampanha">Comissão extra de campanha (%)</label>
+            <input id="vShCampanha" type="number" inputmode="decimal" min="0" step="0.1" placeholder="0">
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="vShCpf450"> CPF com mais de 450 pedidos em 90 dias (+R$ 3,00 por item)</label>
+        <label for="vShCupom">Cupom de desconto próprio (%)</label>
+        <input id="vShCupom" type="number" inputmode="decimal" min="0" max="90" step="1" placeholder="0">
+        <div class="hint">Comissão por faixa de preço (regras desde 01/10/2026): até R$ 79,99 = 20% + R$ 4,50; R$ 80–99,99 = 14% + R$ 16; R$ 100–199,99 = 14% + R$ 20; a partir de R$ 200 = 14% + R$ 26. Abaixo de R$ 9 (CNPJ) a taxa fixa é 50% do preço; abaixo de R$ 12 (CPF), R$ 6,00 até R$ 8 e R$ 6,50 de R$ 8 a R$ 12.</div>
+      </div>
+
+      <div class="canal" data-canal="tiktok">
+        <label class="check"><input type="checkbox" id="vTtNovo"> Vendedor novo (sem comissão nos primeiros 60 dias)</label>
+        <label for="vTtFrete">Frete adicional que você paga (R$)</label>
+        <input id="vTtFrete" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0">
+        <div class="hint">Comissão: abaixo de R$ 50 = 10% + R$ 4; a partir de R$ 50 = 6% + R$ 6. Programa de taxa de envio: 6% do preço, até R$ 50 por item.</div>
+      </div>
     </div>
 
     <div class="card">
       <h2>Resultado <span class="muted" style="font-weight:400;font-size:13px">(por peça)</span></h2>
       <table class="breakdown" id="breakdown"></table>
+      <div class="roas" id="roas"></div>
       <div class="btns">
         <button class="btn primary" id="btnSalvar">Salvar produto</button>
         <button class="btn" id="btnLimpar">Limpar</button>
@@ -264,10 +402,10 @@
           <input id="cHora" type="number" inputmode="decimal" min="0" step="0.5">
         </div>
       </div>
-      <div class="hint">A taxa de falha soma ao filamento e à energia o que se perde com impressões que dão errado.</div>
+      <div class="hint">A taxa de falha soma ao filamento, à energia e à depreciação o que se perde com impressões que dão errado.</div>
       <div class="row">
         <div>
-          <label for="cMarkup">Markup (×)</label>
+          <label for="cMarkup">Markup padrão (×)</label>
           <input id="cMarkup" type="number" inputmode="decimal" min="1" step="0.1">
         </div>
         <div>
@@ -280,7 +418,27 @@
           </select>
         </div>
       </div>
-      <div class="hint">Preço de venda = custo total × markup.</div>
+      <div class="hint">No modo markup, você recebe livre de taxas e imposto o custo total × markup. É o valor inicial de cada produto novo; cada produto pode ter o seu na aba Calcular. O arredondamento vale para o preço de anúncio.</div>
+    </div>
+
+    <div class="card">
+      <h2>Taxas de pagamento (venda direta)</h2>
+      <div class="row">
+        <div><label for="cTxDebito">Débito (%)</label><input id="cTxDebito" type="number" inputmode="decimal" min="0" step="0.01"></div>
+        <div><label for="cTxCredito">Crédito (%)</label><input id="cTxCredito" type="number" inputmode="decimal" min="0" step="0.01"></div>
+      </div>
+      <div class="row">
+        <div><label for="cTxPix">Pix (%)</label><input id="cTxPix" type="number" inputmode="decimal" min="0" step="0.01"></div>
+        <div><label for="cTxOutra">Outra (%)</label><input id="cTxOutra" type="number" inputmode="decimal" min="0" step="0.01"></div>
+      </div>
+      <div class="hint">Taxa da sua maquininha ou banco. Escolher a forma de pagamento num produto preenche a taxa com esses valores.</div>
+    </div>
+
+    <div class="card">
+      <h2>Extras rápidos</h2>
+      <div id="listaRapidos"></div>
+      <div class="btns"><button class="btn small" id="addRapido">+ Item rápido</button></div>
+      <div class="hint">Itens que aparecem como atalho em Extras, com o valor por peça. Os valores iniciais são estimativas: ajuste para o que você paga.</div>
     </div>
 
     <div class="card">
@@ -324,8 +482,36 @@
     ],
     materiais: [
       { id: 'pla', nome: 'PLA', precoKg: 85 }
+    ],
+    taxasPag: { debito: 1.99, credito: 2.99, pix: 0, outra: 0 },
+    rapidos: [
+      { nome: 'Caixa de papelão', valor: 2.5 },
+      { nome: 'Plástico bolha', valor: 0.5 },
+      { nome: 'Etiqueta', valor: 0.2 },
+      { nome: 'Fita adesiva', valor: 0.1 },
+      { nome: 'Saco plástico', valor: 0.15 }
     ]
   };
+
+  const ML_COM = { classico: 14, premium: 19 };
+  const VALOR_MODO = { markup: () => num(cfg.markup) || 3, margem: () => 30, lucro: () => 20, alvo: () => 0 };
+  function vendaPadrao() {
+    return {
+      modo: 'markup', valor: num(cfg.markup) || 3, imposto: 0, promo: 0,
+      canal: 'direta', pag: 'pix', taxaPag: num(cfg.taxasPag?.pix), frete: 'cobrado', envio: 0,
+      mlTipo: 'classico', mlCom: ML_COM.classico, mlFixa: 0, mlFrete: 0,
+      shConta: 'cnpj', shCpf450: false, shCampanha: 0, shCupom: 0,
+      ttNovo: false, ttFrete: 0
+    };
+  }
+  // Produtos e rascunhos de versões anteriores: um só material + peso, sem dados de venda.
+  function normalizar(p) {
+    const q = { ...p };
+    if (!Array.isArray(q.filamentos)) q.filamentos = [{ material: q.material || '', peso: q.peso || '' }];
+    q.venda = { ...vendaPadrao(), ...(q.venda || {}) };
+    return q;
+  }
+  const pesoTotal = (p) => (p.filamentos || []).reduce((s, f) => s + num(f.peso), 0);
 
   const $ = (s) => document.querySelector(s);
   const brl = (v) => (isFinite(v) ? v : 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -362,6 +548,8 @@
       if (i.preco === undefined) i.preco = d ? d.preco : 0;
       if (i.vida === undefined) i.vida = d ? d.vida : 5000;
     });
+    c.taxasPag = { ...DEFAULT_CFG.taxasPag, ...(c.taxasPag || {}) };
+    if (!Array.isArray(c.rapidos)) c.rapidos = structuredClone(DEFAULT_CFG.rapidos);
     return c;
   }
   let cfg = migrarCfg(Object.assign(structuredClone(DEFAULT_CFG), load(KEY_CFG, {})));
@@ -392,14 +580,64 @@
     }
   }
 
-  function calcular(p) {
+  // Taxas de uma venda em que o comprador paga S (já com promoção/cupom). Valores por item.
+  function taxasVenda(S, v) {
+    const pct = (x) => num(x) / 100;
+    const t = { canal: 0, pagamento: 0, frete: 0, imposto: pct(v.imposto) * S };
+    if (v.canal === 'direta') {
+      t.pagamento = pct(v.taxaPag) * S;
+      t.frete = v.frete === 'gratis' ? num(v.envio) : 0;
+    } else if (v.canal === 'ml') {
+      t.canal = pct(v.mlCom) * S + (S < 79 ? num(v.mlFixa) : 0);
+      t.frete = num(v.mlFrete);
+    } else if (v.canal === 'shopee') {
+      // Política Shopee vigente desde 01/10/2026
+      let com, fixa;
+      if (S < 80) { com = 0.20; fixa = 4.5; }
+      else if (S < 100) { com = 0.14; fixa = 16; }
+      else if (S < 200) { com = 0.14; fixa = 20; }
+      else { com = 0.14; fixa = 26; }
+      if (v.shConta === 'cnpj' && S < 9) fixa = 0.5 * S;
+      if (v.shConta === 'cpf' && S < 8) fixa = 6;
+      else if (v.shConta === 'cpf' && S < 12) fixa = 6.5;
+      t.canal = (com + pct(v.shCampanha)) * S + fixa + (v.shConta === 'cpf' && v.shCpf450 ? 3 : 0);
+    } else if (v.canal === 'tiktok') {
+      const com = v.ttNovo ? 0 : (S < 50 ? 0.10 : 0.06);
+      t.canal = com * S + (S < 50 ? 4 : 6) + Math.min(0.06 * S, 50);
+      t.frete = num(v.ttFrete);
+    }
+    t.total = t.canal + t.pagamento + t.frete + t.imposto;
+    return t;
+  }
+
+  // Fator entre o preço de anúncio e o que o comprador paga (promoção e cupom próprio da Shopee).
+  const fatorDesconto = (v) => (1 - Math.min(num(v.promo), 95) / 100) * (1 - (v.canal === 'shopee' ? Math.min(num(v.shCupom), 95) / 100 : 0));
+
+  // Acha o menor valor pago S cujo lucro atinge a meta. As taxas são lineares por trechos,
+  // então resolve trecho a trecho entre as faixas de preço dos canais.
+  const QUEBRAS = [0, 8, 9, 12, 50, 79, 80, 100, 200, 500, 833.34, 1e7];
+  function resolverS(custo, v, meta) {
+    const f = (S) => S - taxasVenda(S, v).total - custo - meta(S);
+    for (let i = 0; i < QUEBRAS.length - 1; i++) {
+      const a = QUEBRAS[i] + 1e-6, b = QUEBRAS[i + 1] - 1e-6;
+      const fa = f(a), fb = f(b);
+      if (fa >= 0) return a;
+      if (fb >= 0) return a + (b - a) * (-fa) / (fb - fa);
+    }
+    return null;
+  }
+
+  function calcular(pBruto) {
+    const p = normalizar(pBruto);
+    const v = p.venda;
     const imp = cfg.impressoras.find(i => i.id === p.impressora) || cfg.impressoras[0] || { watts: 0, nome: '—' };
-    const mat = cfg.materiais.find(m => m.id === p.material) || cfg.materiais[0] || { precoKg: 0, nome: '—' };
+    const mats = p.filamentos.map(f => cfg.materiais.find(m => m.id === f.material) || cfg.materiais[0] || { precoKg: 0, nome: '—' });
     const qtd = Math.max(1, Math.round(num(p.qtd)) || 1);
     const horas = num(p.horas) + num(p.min) / 60;
     const fator = 1 + num(cfg.falha) / 100;
 
-    const filamento = num(p.peso) / 1000 * num(mat.precoKg) / qtd;
+    const peso = pesoTotal(p);
+    const filamento = p.filamentos.reduce((s, f, i) => s + num(f.peso) / 1000 * num(mats[i].precoKg), 0) / qtd;
     const energia = num(imp.watts) / 1000 * horas * num(cfg.kwh) / qtd;
     const vida = num(imp.vida);
     const depreciacao = vida > 0 ? num(imp.preco) / vida * horas / qtd : 0;
@@ -407,42 +645,130 @@
     const maoObra = num(p.maoObra) / 60 * num(cfg.hora) / qtd;
     const extras = (p.extras || []).reduce((s, e) => s + num(e.valor), 0);
     const custo = filamento + energia + depreciacao + perdas + maoObra + extras;
-    const precoBruto = custo * num(cfg.markup);
-    const preco = arredondar(precoBruto);
-    return { imp, mat, qtd, horas, filamento, energia, depreciacao, perdas, maoObra, extras, custo, preco, lucro: preco - custo };
+
+    const fd = fatorDesconto(v);
+    let preco, erro = null;
+    if (v.modo === 'alvo') {
+      preco = num(v.valor);
+    } else {
+      const meta = v.modo === 'margem' ? (S) => num(v.valor) / 100 * S
+        : v.modo === 'lucro' ? () => num(v.valor)
+        : () => custo * (num(v.valor) - 1);
+      const S = custo > 0 || v.modo === 'lucro' ? resolverS(custo, v, meta) : 0;
+      if (S == null) { preco = 0; erro = 'Não há preço que dê essa margem: taxas, imposto e margem somam 100% ou mais.'; }
+      else preco = arredondar(S / fd);
+    }
+    const pago = preco * fd;
+    const tx = taxasVenda(pago, v);
+    const lucro = pago - tx.total - custo;
+    const margem = pago > 0 ? lucro / pago : 0;
+    const mat = mats.length === 1 ? mats[0] : { nome: [...new Set(mats.map(m => m.nome))].join(' + ') };
+    return { p, v, imp, mat, mats, qtd, horas, peso, filamento, energia, depreciacao, perdas, maoObra, extras, custo,
+      preco, pago, tx, lucro, margem, erro };
   }
 
   // ---------- formulário ----------
-  const campos = ['pNome', 'pImpressora', 'pMaterial', 'pPeso', 'pQtd', 'pHoras', 'pMin', 'pMaoObra'];
+  const campos = ['pNome', 'pImpressora', 'pQtd', 'pHoras', 'pMin', 'pMaoObra'];
+  // campo da tela -> chave em venda
+  const CAMPOS_VENDA = {
+    vModo: 'modo', vValor: 'valor', vImposto: 'imposto', vPromo: 'promo',
+    vPag: 'pag', vTaxaPag: 'taxaPag', vFrete: 'frete', vEnvio: 'envio',
+    vMlTipo: 'mlTipo', vMlCom: 'mlCom', vMlFixa: 'mlFixa', vMlFrete: 'mlFrete',
+    vShConta: 'shConta', vShCampanha: 'shCampanha', vShCpf450: 'shCpf450', vShCupom: 'shCupom',
+    vTtNovo: 'ttNovo', vTtFrete: 'ttFrete'
+  };
+  let canalAtual = 'direta';
+
+  function lerVenda() {
+    const v = { canal: canalAtual };
+    for (const [id, k] of Object.entries(CAMPOS_VENDA)) {
+      const el = $('#' + id);
+      v[k] = el.type === 'checkbox' ? el.checked : el.value;
+    }
+    return v;
+  }
+
+  function preencherVenda(v) {
+    for (const [id, k] of Object.entries(CAMPOS_VENDA)) {
+      const el = $('#' + id);
+      if (el.type === 'checkbox') el.checked = !!v[k];
+      else el.value = v[k] ?? '';
+    }
+    mostrarCanal(v.canal || 'direta');
+    rotularModo();
+  }
+
+  function mostrarCanal(c) {
+    canalAtual = c;
+    document.querySelectorAll('#vCanal button').forEach(b => b.classList.toggle('on', b.dataset.v === c));
+    document.querySelectorAll('.canal').forEach(d => d.classList.toggle('on', d.dataset.canal === c));
+  }
+
+  const MODOS = {
+    markup: ['Markup (×)', 'Você recebe, livre de taxas e imposto, o custo × markup.'],
+    margem: ['Margem (%)', 'Lucro líquido como porcentagem do valor pago pelo comprador.'],
+    lucro: ['Lucro por peça (R$)', 'Quanto quer ganhar, livre, em cada peça.'],
+    alvo: ['Preço de anúncio (R$)', 'Mostra o lucro e a margem que esse preço dá.']
+  };
+  function rotularModo() {
+    const [rot, dica] = MODOS[$('#vModo').value] || MODOS.markup;
+    $('#vValorLabel').textContent = rot;
+    $('#vModoHint').textContent = dica;
+  }
 
   function lerForm() {
     return {
       nome: $('#pNome').value.trim(),
       impressora: $('#pImpressora').value,
-      material: $('#pMaterial').value,
-      peso: $('#pPeso').value,
+      filamentos: [...document.querySelectorAll('#filamentos .extra')].map(r => ({
+        material: r.querySelector('select').value, peso: r.querySelector('input').value
+      })),
       qtd: $('#pQtd').value || 1,
       horas: $('#pHoras').value,
       min: $('#pMin').value,
       maoObra: $('#pMaoObra').value,
       extras: [...document.querySelectorAll('#extras .extra')].map(r => ({
         nome: r.querySelector('.en').value, valor: r.querySelector('.ev').value
-      }))
+      })),
+      venda: lerVenda()
     };
   }
 
-  function preencherForm(p) {
+  function preencherForm(pBruto) {
+    const p = normalizar(pBruto);
     $('#pNome').value = p.nome || '';
     $('#pImpressora').value = p.impressora || cfg.impressoras[0]?.id || '';
-    $('#pMaterial').value = p.material || cfg.materiais[0]?.id || '';
-    $('#pPeso').value = p.peso || '';
     $('#pQtd').value = p.qtd || 1;
     $('#pHoras').value = p.horas || '';
     $('#pMin').value = p.min || '';
     $('#pMaoObra').value = p.maoObra || '';
+    $('#filamentos').innerHTML = '';
+    p.filamentos.forEach(f => addFilamentoRow(f.material, f.peso));
     $('#extras').innerHTML = '';
     (p.extras || []).forEach(e => addExtraRow(e.nome, e.valor));
+    preencherVenda(p.venda);
     atualizar();
+  }
+
+  const opcoesMaterial = (sel) => cfg.materiais.map(m =>
+    `<option value="${esc(m.id)}"${m.id === sel ? ' selected' : ''}>${esc(m.nome)} — ${brl(num(m.precoKg))}/kg</option>`).join('');
+
+  function addFilamentoRow(material = '', peso = '') {
+    const r = document.createElement('div');
+    r.className = 'extra';
+    r.style.gridTemplateColumns = 'minmax(0,1fr) 110px 40px';
+    r.innerHTML = `<select aria-label="Material">${opcoesMaterial(material || cfg.materiais[0]?.id)}</select>
+      <input type="number" inputmode="decimal" min="0" step="0.01" placeholder="g" aria-label="Peso em gramas" value="${esc(peso)}">
+      <button type="button" aria-label="Remover">×</button>`;
+    r.querySelector('button').onclick = () => {
+      if (document.querySelectorAll('#filamentos .extra').length <= 1) { r.querySelector('input').value = ''; }
+      else r.remove();
+      atualizar();
+    };
+    r.querySelector('select').addEventListener('change', atualizar);
+    r.querySelector('input').addEventListener('input', atualizar);
+    $('#filamentos').appendChild(r);
+    return r;
   }
 
   function addExtraRow(nome = '', valor = '') {
@@ -457,40 +783,91 @@
     return r;
   }
 
-  function preencherSelects() {
-    const selI = $('#pImpressora'), selM = $('#pMaterial');
-    const vi = selI.value, vm = selM.value;
-    selI.innerHTML = cfg.impressoras.map(i => `<option value="${esc(i.id)}">${esc(i.nome)}</option>`).join('');
-    selM.innerHTML = cfg.materiais.map(m => `<option value="${esc(m.id)}">${esc(m.nome)} — ${brl(num(m.precoKg))}/kg</option>`).join('');
-    if (cfg.impressoras.some(i => i.id === vi)) selI.value = vi;
-    if (cfg.materiais.some(m => m.id === vm)) selM.value = vm;
+  function renderRapidos() {
+    $('#rapidos').innerHTML = cfg.rapidos.map((it, i) =>
+      `<button type="button" data-i="${i}">+ ${esc(it.nome)} <span class="muted">${brl(num(it.valor))}</span></button>`).join('');
   }
+  $('#rapidos').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const it = cfg.rapidos[+b.dataset.i]; if (!it) return;
+    addExtraRow(it.nome, num(it.valor));
+    atualizar();
+  });
+
+  function preencherSelects() {
+    const selI = $('#pImpressora');
+    const vi = selI.value;
+    selI.innerHTML = cfg.impressoras.map(i => `<option value="${esc(i.id)}">${esc(i.nome)}</option>`).join('');
+    if (cfg.impressoras.some(i => i.id === vi)) selI.value = vi;
+    document.querySelectorAll('#filamentos select').forEach(s => {
+      const v = s.value; s.innerHTML = opcoesMaterial(v);
+      if (!cfg.materiais.some(m => m.id === v)) s.value = cfg.materiais[0]?.id || '';
+    });
+    renderRapidos();
+  }
+
+  const pctFmt = (x) => (x * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%';
+  const xFmt = (x) => x.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '×';
 
   function atualizar() {
     const p = lerForm();
     const r = calcular(p);
-    const linhas = [
-      ['Filamento', `${num(p.peso) / r.qtd ? (num(p.peso) / r.qtd).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' g' : ''}`, r.filamento],
-      ['Energia', `${r.imp.watts} W · ${(r.horas / r.qtd).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} h`, r.energia],
-      ['Depreciação', num(r.imp.vida) > 0 ? `${brl(num(r.imp.preco) / num(r.imp.vida))}/h` : '', r.depreciacao],
-      ['Perdas por falha', `${num(cfg.falha)}%`, r.perdas],
-      ['Mão de obra', r.maoObra ? `${brl(num(cfg.hora))}/h` : '', r.maoObra],
-      ['Extras', '', r.extras],
-    ];
-    $('#breakdown').innerHTML = linhas.map(([a, b, v]) =>
-      `<tr><td>${a} <span class="muted" style="font-size:12px">${b}</span></td><td>${brl(v)}</td></tr>`).join('') +
-      `<tr class="total"><td>Custo total</td><td>${brl(r.custo)}</td></tr>
-       <tr><td>Markup ${num(cfg.markup).toLocaleString('pt-BR')}×${cfg.arred !== 'none' ? ' (arredondado)' : ''}</td><td><b style="color:var(--accent)">${brl(r.preco)}</b></td></tr>
-       <tr><td>Lucro por peça</td><td>${brl(r.lucro)}</td></tr>
-       ${r.qtd > 1 ? `<tr><td class="muted">Placa inteira (${r.qtd} peças)</td><td class="muted">${brl(r.custo * r.qtd)} → ${brl(r.preco * r.qtd)}</td></tr>` : ''}`;
+    const v = r.v;
+    const lin = (a, b, val, cls = '') => `<tr class="${cls}"><td>${a} <span class="muted" style="font-size:12px">${b}</span></td><td>${val}</td></tr>`;
+    const nomeCanal = { direta: 'Venda direta', ml: 'Mercado Livre', shopee: 'Shopee', tiktok: 'TikTok Shop' }[v.canal];
+    const g = r.peso / r.qtd;
+    let html =
+      `<tr class="sec"><td colspan="2">Custo de produção</td></tr>` +
+      lin('Filamento', g ? g.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' g' : '', brl(r.filamento)) +
+      lin('Energia', `${r.imp.watts} W · ${(r.horas / r.qtd).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} h`, brl(r.energia)) +
+      lin('Depreciação', num(r.imp.vida) > 0 ? `${brl(num(r.imp.preco) / num(r.imp.vida))}/h` : '', brl(r.depreciacao)) +
+      lin('Perdas por falha', `${num(cfg.falha)}%`, brl(r.perdas)) +
+      lin('Mão de obra', r.maoObra ? `${brl(num(cfg.hora))}/h` : '', brl(r.maoObra)) +
+      lin('Extras', '', brl(r.extras)) +
+      lin('<b>Custo total</b>', '', `<b>${brl(r.custo)}</b>`) +
+      `<tr class="sec"><td colspan="2">Venda · ${nomeCanal}</td></tr>` +
+      lin('<b>Preço de anúncio</b>', cfg.arred !== 'none' && v.modo !== 'alvo' ? 'arredondado' : '', `<b style="color:var(--accent)">${brl(r.preco)}</b>`);
+    if (r.pago < r.preco - 0.005) html += lin('Comprador paga', 'com desconto', brl(r.pago));
+    if (r.tx.canal) html += lin('Comissão e tarifas', '', `<span class="neg">− ${brl(r.tx.canal)}</span>`);
+    if (r.tx.pagamento) html += lin('Taxa de pagamento', `${num(v.taxaPag).toLocaleString('pt-BR')}%`, `<span class="neg">− ${brl(r.tx.pagamento)}</span>`);
+    if (r.tx.frete) html += lin('Frete', '', `<span class="neg">− ${brl(r.tx.frete)}</span>`);
+    if (r.tx.imposto) html += lin('Imposto', `${num(v.imposto).toLocaleString('pt-BR')}%`, `<span class="neg">− ${brl(r.tx.imposto)}</span>`);
+    html += lin('Custo de produção', '', `<span class="neg">− ${brl(r.custo)}</span>`);
+    html += lin('<b>Lucro líquido</b>', `margem ${pctFmt(r.margem)}`, `<b class="${r.lucro < 0 ? 'neg' : ''}">${brl(r.lucro)}</b>`, 'total');
+    if (r.qtd > 1) html += lin('<span class="muted">Placa inteira</span>', `${r.qtd} peças`, `<span class="muted">${brl(r.custo * r.qtd)} → ${brl(r.preco * r.qtd)}</span>`);
+    if (r.erro) html += `<tr><td colspan="2" class="aviso">${esc(r.erro)}</td></tr>`;
+    $('#breakdown').innerHTML = html;
+
+    // ROAS: quanto cada R$ 1 em anúncios precisa trazer de venda.
+    const roas = (reserva) => { const sobra = r.lucro - reserva * r.pago; return sobra > 0 ? xFmt(r.pago / sobra) : '—'; };
+    $('#roas').innerHTML = r.lucro > 0 && r.pago > 0
+      ? `<div><b>${roas(0)}</b><span>ROAS mínimo<br>abaixo dá prejuízo</span></div>
+         <div><b>${roas(0.15)}</b><span>ROAS ideal<br>margem de 15%</span></div>
+         <div><b>${roas(0.30)}</b><span>ROAS excelente<br>margem de 30%</span></div>`
+      : '';
+
     $('#barPreco').textContent = brl(r.preco);
     $('#barCusto').textContent = brl(r.custo);
-    $('#barLucro').textContent = 'lucro ' + brl(r.lucro);
+    $('#barLucro').textContent = `lucro ${brl(r.lucro)} · ${pctFmt(r.margem)}`;
     save(KEY_DRAFT, { ...p, editandoId });
   }
 
   campos.forEach(id => { $('#' + id).addEventListener('input', atualizar); $('#' + id).addEventListener('change', atualizar); });
+  Object.keys(CAMPOS_VENDA).forEach(id => { $('#' + id).addEventListener('input', atualizar); $('#' + id).addEventListener('change', atualizar); });
   $('#addExtra').onclick = () => { addExtraRow().querySelector('.en').focus(); };
+  $('#addFilamento').onclick = () => { addFilamentoRow().querySelector('input').focus(); atualizar(); };
+  $('#vCanal').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    mostrarCanal(b.dataset.v); atualizar();
+  });
+  $('#vModo').addEventListener('change', () => {
+    const m = $('#vModo').value;
+    // Preço alvo começa no preço calculado agora; os outros modos, num valor comum.
+    $('#vValor').value = m === 'alvo' ? Math.round(num($('#barPreco').textContent.replace(/[^\d,]/g, '').replace(',', '.')) * 100) / 100 : VALOR_MODO[m]();
+    rotularModo(); atualizar();
+  });
+  $('#vPag').addEventListener('change', () => { $('#vTaxaPag').value = num(cfg.taxasPag[$('#vPag').value]); atualizar(); });
+  $('#vMlTipo').addEventListener('change', () => { $('#vMlCom').value = ML_COM[$('#vMlTipo').value]; atualizar(); });
 
   $('#btnLimpar').onclick = () => {
     editandoId = null;
@@ -501,7 +878,7 @@
   $('#btnSalvar').onclick = () => {
     const p = lerForm();
     if (!p.nome) { toast('Dê um nome ao produto'); $('#pNome').focus(); return; }
-    if (!num(p.peso) && !num(p.horas) && !num(p.min)) { toast('Informe peso e tempo'); return; }
+    if (!pesoTotal(p) && !num(p.horas) && !num(p.min)) { toast('Informe peso e tempo'); return; }
     const agora = new Date().toISOString();
     if (editandoId && produtos.some(x => x.id === editandoId)) {
       produtos = produtos.map(x => x.id === editandoId ? { ...x, ...p, atualizado: agora } : x);
@@ -529,7 +906,7 @@
       return `<div class="item" data-id="${esc(p.id)}">
         <div class="info">
           <div class="name">${esc(p.nome)}</div>
-          <div class="meta">${esc(r.mat.nome)} · ${esc(r.imp.nome)} · custo ${brl(r.custo)}</div>
+          <div class="meta">${esc(r.mat.nome)} · ${esc(r.imp.nome)} · custo ${brl(r.custo)} · lucro ${brl(r.lucro)}</div>
         </div>
         <div class="price">${brl(r.preco)}</div>
         <button class="btn small" data-act="edit">Abrir</button>
@@ -574,11 +951,13 @@
   $('#btnCSV').onclick = () => {
     if (!produtos.length) { toast('Nenhum produto salvo'); return; }
     const f = (v) => v.toFixed(2).replace('.', ',');
-    const head = ['Produto', 'Material', 'Impressora', 'Peso por peça (g)', 'Horas por peça', 'Filamento', 'Energia', 'Depreciação', 'Perdas', 'Mão de obra', 'Extras', 'Custo', 'Preço', 'Lucro'];
+    const head = ['Produto', 'Material', 'Impressora', 'Peso por peça (g)', 'Horas por peça', 'Filamento', 'Energia', 'Depreciação', 'Perdas', 'Mão de obra', 'Extras', 'Custo', 'Canal', 'Preço de anúncio', 'Taxas e imposto', 'Lucro líquido', 'Margem (%)'];
+    const canais = { direta: 'Venda direta', ml: 'Mercado Livre', shopee: 'Shopee', tiktok: 'TikTok Shop' };
     const rows = produtos.map(p => {
       const r = calcular(p);
-      return [p.nome, r.mat.nome, r.imp.nome, f(num(p.peso) / r.qtd), f(r.horas / r.qtd),
-        f(r.filamento), f(r.energia), f(r.depreciacao), f(r.perdas), f(r.maoObra), f(r.extras), f(r.custo), f(r.preco), f(r.lucro)];
+      return [p.nome, r.mat.nome, r.imp.nome, f(r.peso / r.qtd), f(r.horas / r.qtd),
+        f(r.filamento), f(r.energia), f(r.depreciacao), f(r.perdas), f(r.maoObra), f(r.extras), f(r.custo),
+        canais[r.v.canal] || '', f(r.preco), f(r.tx.total), f(r.lucro), f(r.margem * 100)];
     });
     const csv = [head, ...rows].map(l => l.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
     baixar(`3dcalc-produtos-${hoje()}.csv`, '﻿' + csv, 'text/csv;charset=utf-8');
@@ -628,7 +1007,7 @@
       r.className = 'extra';
       r.style.gridTemplateColumns = '1fr 96px 40px';
       r.innerHTML = `<input type="text" value="${esc(it[campos[0]])}" placeholder="Nome">
-        <input type="number" inputmode="decimal" min="0" step="0.01" value="${esc(it[campos[1]])}" placeholder="${campos[1] === 'watts' ? 'W' : 'R$/kg'}">
+        <input type="number" inputmode="decimal" min="0" step="0.01" value="${esc(it[campos[1]])}" placeholder="${campos[1] === 'valor' ? 'R$' : 'R$/kg'}">
         <button type="button" aria-label="Remover">×</button>`;
       const [iNome, iVal] = r.querySelectorAll('input');
       iNome.addEventListener('input', () => { it[campos[0]] = iNome.value; onChange(); });
@@ -688,7 +1067,15 @@
       if (cfg.materiais.length <= 1) { toast('Mantenha ao menos um material'); return; }
       cfg.materiais.splice(i, 1); salvarCfg(); renderConfig();
     });
+    listaEditavel($('#listaRapidos'), cfg.rapidos, ['nome', 'valor'], salvarCfg, (i) => {
+      cfg.rapidos.splice(i, 1); salvarCfg(); renderConfig();
+    });
+    TAXAS_PAG.forEach(([id, k]) => { $('#' + id).value = cfg.taxasPag[k]; });
   }
+
+  const TAXAS_PAG = [['cTxDebito', 'debito'], ['cTxCredito', 'credito'], ['cTxPix', 'pix'], ['cTxOutra', 'outra']];
+  TAXAS_PAG.forEach(([id, k]) => $('#' + id).addEventListener('input', () => { cfg.taxasPag[k] = num($('#' + id).value); salvarCfg(); }));
+  $('#addRapido').onclick = () => { cfg.rapidos.push({ nome: 'Novo item', valor: 0 }); salvarCfg(); renderConfig(); };
 
   [['cKwh', 'kwh'], ['cFalha', 'falha'], ['cHora', 'hora'], ['cMarkup', 'markup']].forEach(([id, k]) =>
     $('#' + id).addEventListener('input', () => { cfg[k] = num($('#' + id).value); salvarCfg(); }));
@@ -697,7 +1084,7 @@
   $('#addMaterial').onclick = () => { cfg.materiais.push({ id: uid(), nome: 'PETG', precoKg: 95 }); salvarCfg(); renderConfig(); };
   $('#btnReset').onclick = async () => {
     if (!(await confirmar('Voltar todas as configurações para o padrão? Os produtos salvos não são apagados.', 'Restaurar padrão'))) return;
-    cfg = structuredClone(DEFAULT_CFG); salvarCfg(); renderConfig(); toast('Configurações restauradas');
+    cfg = migrarCfg(structuredClone(DEFAULT_CFG)); salvarCfg(); renderConfig(); toast('Configurações restauradas');
   };
 
   // ---------- leitura do print do fatiador (OCR) ----------
@@ -886,7 +1273,10 @@ Responda apenas com JSON neste formato, números com ponto decimal:
         return;
       }
       const total = res.cores.reduce((s, c) => s + c.total, 0);
-      $('#pPeso').value = Math.round(total * 100) / 100;
+      // O print traz o total de todas as cores: fica numa linha só, com o material da primeira linha.
+      const mat1 = document.querySelector('#filamentos select')?.value || cfg.materiais[0]?.id;
+      $('#filamentos').innerHTML = '';
+      addFilamentoRow(mat1, Math.round(total * 100) / 100);
       if (res.tempo) {
         $('#pHoras').value = res.tempo.h;
         $('#pMin').value = res.tempo.m + (res.tempo.s >= 30 ? 1 : 0);

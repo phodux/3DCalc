@@ -24,7 +24,26 @@ Os dados ficam no `localStorage` do navegador, só no aparelho onde foram digita
 | Mão de obra | minutos ÷ 60 × R$/hora ÷ peças na placa |
 | Extras | soma dos extras (já por peça) |
 | **Custo** | soma de tudo acima |
-| **Preço de venda** | custo × markup (com arredondamento opcional) |
+
+## Preço de venda
+
+Escolha como chegar ao preço:
+
+- **Markup:** você recebe, livre de taxas e imposto, o custo × markup.
+- **Margem desejada (%):** lucro líquido como porcentagem do valor pago pelo comprador.
+- **Lucro desejado (R$):** quanto quer ganhar por peça.
+- **Preço alvo:** você informa o preço e a calculadora mostra o lucro e a margem.
+
+O preço considera **imposto (%)**, **desconto de promoção (%)** e as taxas do **canal de venda**:
+
+| Canal | Taxas consideradas |
+|---|---|
+| Venda direta | taxa da forma de pagamento (Pix, débito, crédito, outra; editáveis em Configurações) e frete, se for grátis |
+| Mercado Livre | comissão do anúncio (Clássico ou Premium, editável), tarifa fixa abaixo de R$ 79 e frete descontado |
+| Shopee | comissão e taxa fixa por faixa de preço (regras desde 01/10/2026), CNPJ/CPF, campanha e cupom próprio |
+| TikTok Shop | comissão e tarifa por faixa, programa de taxa de envio (6%, até R$ 50) e frete adicional |
+
+O resultado mostra o lucro líquido, a margem e o **ROAS** mínimo, ideal (margem de 15%) e excelente (margem de 30%) para anúncios pagos. As taxas dos marketplaces mudam: confira no seu anúncio.
 
 ## Valores padrão
 
