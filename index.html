@@ -1194,6 +1194,19 @@
     return { cores, tempo };
   }
 
+  // Alguns fatiadores trazem uma linha "Total" com a soma das cores. Ela não pode entrar na soma:
+  // descarta a linha cujo total é igual à soma de todas as outras.
+  function semLinhaTotal(cores) {
+    if (cores.length < 3) return cores;
+    const soma = cores.reduce((s, c) => s + c.total, 0);
+    for (let i = cores.length - 1; i >= 0; i--) {
+      const resto = soma - cores[i].total;
+      if (Math.abs(cores[i].total - resto) <= Math.max(0.1, resto * 0.002)) return cores.filter((_, j) => j !== i);
+    }
+    return cores;
+  }
+  window.__semLinhaTotal = semLinhaTotal;
+
   function mostrarOCR(res) {
     const total = res.cores.reduce((s, c) => s + c.total, 0);
     const fmtg = (v) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' g';
@@ -1220,7 +1233,7 @@
     if (!sample) return null;
     try { const lim = await sample.limits(); if (!lim?.images) return null; } catch { return null; }
     const prompt = `A imagem é um print da tabela de filamentos de um fatiador de impressão 3D (colunas Model, Support, Tower, Total, uma linha por filamento, com metros em cima e gramas embaixo) e do "Total time".
-Leia SÓ os valores em gramas (g) de cada filamento e o tempo total. Não invente valores: se algo não aparecer, use null.
+Leia SÓ os valores em gramas (g) de cada filamento numerado e o tempo total ("Total time"). NÃO inclua a linha "Total" da tabela (a soma de todos os filamentos) como se fosse um filamento. Não invente valores: se algo não aparecer, use null.
 Responda apenas com JSON neste formato, números com ponto decimal:
 {"cores":[{"modelo":76.93,"suporte":11.05,"torre":21.99,"total":109.97}],"tempo":{"dias":1,"horas":22,"minutos":15,"segundos":0}}`;
     let v;
@@ -1268,6 +1281,7 @@ Responda apenas com JSON neste formato, números com ponto decimal:
         res = interpretarFatiador(data.text);
         window.__ocrTexto = data.text; // para conferência no console
       }
+      res.cores = semLinhaTotal(res.cores);
       if (!res.cores.length) {
         status('Não encontrei pesos em gramas nesse print. Use o print da tabela de filamentos do fatiador.', true);
         return;
