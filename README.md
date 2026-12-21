@@ -43,6 +43,10 @@ O preço considera **imposto (%)**, **desconto de promoção (%)** e as taxas do
 | Shopee | comissão e taxa fixa por faixa de preço (regras desde 01/10/2026), CNPJ/CPF, campanha e cupom próprio |
 | TikTok Shop | comissão e tarifa por faixa, programa de taxa de envio (6%, até R$ 50) e frete adicional |
 
+## Revenda para lojista (atacado)
+
+Marque **Calcular preço para lojista** em um produto. O preço para o lojista é o preço ao consumidor (o seu preço de anúncio, ou outro que você digitar) dividido pelo markup do lojista (padrão 2×). O imposto vale; não há taxa de canal. A calculadora mostra o seu lucro e a sua margem, avisa se o preço ficar abaixo de 1,5× o custo ou der prejuízo, e calcula as faixas de desconto por quantidade definidas em Configurações → Atacado (padrão: 5+ peças −5%, 10+ peças −10%).
+
 O resultado mostra o lucro líquido, a margem e o **ROAS** mínimo, ideal (margem de 15%) e excelente (margem de 30%) para anúncios pagos. As taxas dos marketplaces mudam: confira no seu anúncio.
 
 ## Valores padrão

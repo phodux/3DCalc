@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14161a">
 <title>3DCalc — Custo de Impressão 3D</title>
-<meta name="claude:search" content="Calculadora de custo e preço de venda de peças impressas em 3D, em português, para celular e computador. Você informa ou envia o print do fatiador com peso do filamento e tempo de impressão, e ela soma filamento (vários materiais), energia, depreciação da impressora, perdas, mão de obra e extras, e calcula o preço por markup, margem, lucro desejado ou preço alvo, com imposto, promoção e as taxas da venda direta, Mercado Livre, Shopee e TikTok Shop, mostrando lucro líquido, margem e ROAS. Tem lista de produtos salvos, exportação em CSV e backup. Tema escuro com destaque verde.">
+<meta name="claude:search" content="Calculadora de custo e preço de venda de peças impressas em 3D, em português, para celular e computador. Você informa ou envia o print do fatiador com peso do filamento e tempo de impressão, e ela soma filamento (vários materiais), energia, depreciação da impressora, perdas, mão de obra e extras, e calcula o preço por markup, margem, lucro desejado ou preço alvo, com imposto, promoção e as taxas da venda direta, Mercado Livre, Shopee e TikTok Shop, mostrando lucro líquido, margem, ROAS e o preço para lojistas (atacado) com desconto por quantidade. Tem lista de produtos salvos, exportação em CSV e backup. Tema escuro com destaque verde.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": []}</script>
 <style>
   :root {
@@ -336,6 +336,25 @@
     </div>
 
     <div class="card">
+      <h2>Revenda para lojista</h2>
+      <label class="check" style="margin-top:0"><input type="checkbox" id="vLoj"> Calcular preço para lojista (atacado)</label>
+      <div id="lojBox" hidden>
+        <div class="row">
+          <div>
+            <label for="vLojVarejo">Preço ao consumidor (R$)</label>
+            <input id="vLojVarejo" type="number" inputmode="decimal" min="0" step="0.01">
+          </div>
+          <div>
+            <label for="vLojMk">Markup do lojista (×)</label>
+            <input id="vLojMk" type="number" inputmode="decimal" min="1" step="0.1">
+          </div>
+        </div>
+        <div class="hint">Preço ao consumidor em branco = o seu preço de anúncio acima. O lojista costuma revender por 1,8× a 2,5× o que paga; o preço para ele é o preço ao consumidor ÷ esse markup. O imposto informado acima também vale aqui; a venda ao lojista não tem taxa de canal.</div>
+        <table class="breakdown" id="lojTabela" style="margin-top:8px"></table>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>Resultado <span class="muted" style="font-weight:400;font-size:13px">(por peça)</span></h2>
       <table class="breakdown" id="breakdown"></table>
       <div class="roas" id="roas"></div>
@@ -423,6 +442,22 @@
     </div>
 
     <div class="card">
+      <h2>Atacado (lojistas)</h2>
+      <label for="cLojMk">Markup do lojista padrão (×)</label>
+      <input id="cLojMk" type="number" inputmode="decimal" min="1" step="0.1">
+      <label>Desconto por quantidade</label>
+      <div class="row">
+        <div><label for="cF1Qtd">A partir de (peças)</label><input id="cF1Qtd" type="number" inputmode="numeric" min="0" step="1"></div>
+        <div><label for="cF1Desc">Desconto (%)</label><input id="cF1Desc" type="number" inputmode="decimal" min="0" step="0.5"></div>
+      </div>
+      <div class="row">
+        <div><label for="cF2Qtd">A partir de (peças)</label><input id="cF2Qtd" type="number" inputmode="numeric" min="0" step="1"></div>
+        <div><label for="cF2Desc">Desconto (%)</label><input id="cF2Desc" type="number" inputmode="decimal" min="0" step="0.5"></div>
+      </div>
+      <div class="hint">Desconto sobre o preço de atacado para pedidos maiores. Deixe a quantidade em branco para não usar a faixa.</div>
+    </div>
+
+    <div class="card">
       <h2>Taxas de pagamento (venda direta)</h2>
       <div class="row">
         <div><label for="cTxDebito">Débito (%)</label><input id="cTxDebito" type="number" inputmode="decimal" min="0" step="0.01"></div>
@@ -485,6 +520,7 @@
       { id: 'pla', nome: 'PLA', precoKg: 85 }
     ],
     taxasPag: { debito: 1.99, credito: 2.99, pix: 0, outra: 0 },
+    atacado: { markup: 2, faixas: [{ qtd: 5, desc: 5 }, { qtd: 10, desc: 10 }] },
     rapidos: [
       { nome: 'Caixa de papelão', valor: 2.5 },
       { nome: 'Plástico bolha', valor: 0.5 },
@@ -502,7 +538,8 @@
       canal: 'direta', pag: 'pix', taxaPag: num(cfg.taxasPag?.pix), frete: 'cobrado', envio: 0,
       mlTipo: 'classico', mlCom: ML_COM.classico, mlFixa: 0, mlFrete: 0,
       shConta: 'cnpj', shCpf450: false, shCampanha: 0, shCupom: 0,
-      ttNovo: false, ttFrete: 0
+      ttNovo: false, ttFrete: 0,
+      loj: false, lojMk: num(cfg.atacado?.markup) || 2, lojVarejo: ''
     };
   }
   // Produtos e rascunhos de versões anteriores: um só material + peso, sem dados de venda.
@@ -551,6 +588,7 @@
     });
     c.taxasPag = { ...DEFAULT_CFG.taxasPag, ...(c.taxasPag || {}) };
     if (!Array.isArray(c.rapidos)) c.rapidos = structuredClone(DEFAULT_CFG.rapidos);
+    if (!c.atacado || !Array.isArray(c.atacado.faixas)) c.atacado = structuredClone(DEFAULT_CFG.atacado);
     return c;
   }
   let cfg = migrarCfg(Object.assign(structuredClone(DEFAULT_CFG), load(KEY_CFG, {})));
@@ -628,6 +666,23 @@
     return null;
   }
 
+  // Atacado: o lojista paga o preço ao consumidor ÷ o markup dele. Sem taxa de canal; o imposto vale.
+  function calcLojista(v, precoAnuncio, custo) {
+    if (!v.loj) return null;
+    const varejo = num(v.lojVarejo) || precoAnuncio;
+    const mk = Math.max(num(v.lojMk), 1);
+    const base = varejo / mk;
+    const linha = (qtd, desc) => {
+      const preco = base * (1 - desc / 100);
+      const imposto = num(v.imposto) / 100 * preco;
+      const lucro = preco - imposto - custo;
+      return { qtd, desc, preco, imposto, lucro, margem: preco > 0 ? lucro / preco : 0, sobreCusto: custo > 0 ? preco / custo : 0 };
+    };
+    const faixas = (cfg.atacado?.faixas || []).filter(f => num(f.qtd) > 1)
+      .sort((a, b) => num(a.qtd) - num(b.qtd)).map(f => linha(num(f.qtd), num(f.desc)));
+    return { varejo, mk, ...linha(1, 0), faixas };
+  }
+
   function calcular(pBruto) {
     const p = normalizar(pBruto);
     const v = p.venda;
@@ -665,7 +720,7 @@
     const margem = pago > 0 ? lucro / pago : 0;
     const mat = mats.length === 1 ? mats[0] : { nome: [...new Set(mats.map(m => m.nome))].join(' + ') };
     return { p, v, imp, mat, mats, qtd, horas, peso, filamento, energia, depreciacao, perdas, maoObra, extras, custo,
-      preco, pago, tx, lucro, margem, erro };
+      preco, pago, tx, lucro, margem, erro, loj: calcLojista(v, preco, custo) };
   }
 
   // ---------- formulário ----------
@@ -676,7 +731,8 @@
     vPag: 'pag', vTaxaPag: 'taxaPag', vFrete: 'frete', vEnvio: 'envio',
     vMlTipo: 'mlTipo', vMlCom: 'mlCom', vMlFixa: 'mlFixa', vMlFrete: 'mlFrete',
     vShConta: 'shConta', vShCampanha: 'shCampanha', vShCpf450: 'shCpf450', vShCupom: 'shCupom',
-    vTtNovo: 'ttNovo', vTtFrete: 'ttFrete'
+    vTtNovo: 'ttNovo', vTtFrete: 'ttFrete',
+    vLoj: 'loj', vLojMk: 'lojMk', vLojVarejo: 'lojVarejo'
   };
   let canalAtual = 'direta';
 
@@ -851,6 +907,27 @@
          <div><b>${roas(0.30)}</b><span>ROAS excelente<br>margem de 30%</span></div>`
       : '';
 
+    // Revenda para lojista
+    $('#lojBox').hidden = !r.loj;
+    $('#vLojVarejo').placeholder = brl(r.preco);
+    if (r.loj) {
+      const L = r.loj;
+      const neg = (x) => x < 0 ? ` class="neg"` : '';
+      let t = lin('Preço ao consumidor', `lojista revende por ${xFmt(L.mk)}`, brl(L.varejo)) +
+        lin('<b>Preço para o lojista</b>', `${xFmt(L.sobreCusto)} o seu custo`, `<b style="color:var(--accent)">${brl(L.preco)}</b>`);
+      if (L.imposto) t += lin('Imposto', `${num(v.imposto).toLocaleString('pt-BR')}%`, `<span class="neg">− ${brl(L.imposto)}</span>`);
+      t += lin('Custo de produção', '', `<span class="neg">− ${brl(r.custo)}</span>`) +
+        lin('<b>Seu lucro por peça</b>', `margem ${pctFmt(L.margem)}`, `<b${neg(L.lucro)}>${brl(L.lucro)}</b>`, 'total');
+      if (L.faixas.length) {
+        t += `<tr class="sec"><td colspan="2">Desconto por quantidade</td></tr>` +
+          L.faixas.map(f => lin(`${f.qtd}+ peças`, `−${f.desc.toLocaleString('pt-BR')}% · lucro <span${neg(f.lucro)}>${brl(f.lucro)}</span>`, brl(f.preco))).join('');
+      }
+      const minimo = Math.min(L.lucro, ...L.faixas.map(f => f.lucro));
+      if (minimo < 0) t += `<tr><td colspan="2" class="aviso">Com esse preço ao lojista você tem prejuízo. Aumente o preço ao consumidor ou combine um markup menor com o lojista.</td></tr>`;
+      else if (L.sobreCusto < 1.5) t += `<tr><td colspan="2" class="aviso">O preço ao lojista fica abaixo de 1,5× o seu custo: sobra pouca margem para imprevistos.</td></tr>`;
+      $('#lojTabela').innerHTML = t;
+    }
+
     $('#barPreco').textContent = brl(r.preco);
     $('#barCusto').textContent = brl(r.custo);
     $('#barLucro').textContent = `lucro ${brl(r.lucro)} · ${pctFmt(r.margem)}`;
@@ -911,7 +988,7 @@
       return `<div class="item" data-id="${esc(p.id)}">
         <div class="info">
           <div class="name">${esc(p.nome)}</div>
-          <div class="meta">${esc(r.mat.nome)} · ${esc(r.imp.nome)} · custo ${brl(r.custo)} · lucro ${brl(r.lucro)}</div>
+          <div class="meta">${esc(r.mat.nome)} · ${esc(r.imp.nome)} · custo ${brl(r.custo)} · lucro ${brl(r.lucro)}${r.loj ? ` · lojista ${brl(r.loj.preco)}` : ''}</div>
         </div>
         <div class="price">${brl(r.preco)}</div>
         <button class="btn small" data-act="edit">Abrir</button>
@@ -956,13 +1033,13 @@
   $('#btnCSV').onclick = () => {
     if (!produtos.length) { toast('Nenhum produto salvo'); return; }
     const f = (v) => v.toFixed(2).replace('.', ',');
-    const head = ['Produto', 'Material', 'Impressora', 'Peso por peça (g)', 'Horas por peça', 'Filamento', 'Energia', 'Depreciação', 'Perdas', 'Mão de obra', 'Extras', 'Custo', 'Canal', 'Preço de anúncio', 'Taxas e imposto', 'Lucro líquido', 'Margem (%)'];
+    const head = ['Produto', 'Material', 'Impressora', 'Peso por peça (g)', 'Horas por peça', 'Filamento', 'Energia', 'Depreciação', 'Perdas', 'Mão de obra', 'Extras', 'Custo', 'Canal', 'Preço de anúncio', 'Taxas e imposto', 'Lucro líquido', 'Margem (%)', 'Preço lojista', 'Lucro no atacado'];
     const canais = { direta: 'Venda direta', ml: 'Mercado Livre', shopee: 'Shopee', tiktok: 'TikTok Shop' };
     const rows = produtos.map(p => {
       const r = calcular(p);
       return [p.nome, r.mat.nome, r.imp.nome, f(r.peso / r.qtd), f(r.horas / r.qtd),
         f(r.filamento), f(r.energia), f(r.depreciacao), f(r.perdas), f(r.maoObra), f(r.extras), f(r.custo),
-        canais[r.v.canal] || '', f(r.preco), f(r.tx.total), f(r.lucro), f(r.margem * 100)];
+        canais[r.v.canal] || '', f(r.preco), f(r.tx.total), f(r.lucro), f(r.margem * 100), r.loj ? f(r.loj.preco) : '', r.loj ? f(r.loj.lucro) : ''];
     });
     const csv = [head, ...rows].map(l => l.map(c => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\r\n');
     baixar(`3dcalc-produtos-${hoje()}.csv`, '﻿' + csv, 'text/csv;charset=utf-8');
@@ -1076,10 +1153,17 @@
       cfg.rapidos.splice(i, 1); salvarCfg(); renderConfig();
     });
     TAXAS_PAG.forEach(([id, k]) => { $('#' + id).value = cfg.taxasPag[k]; });
+    $('#cLojMk').value = cfg.atacado.markup;
+    [1, 2].forEach(n => { const f = cfg.atacado.faixas[n - 1] || {}; $('#cF' + n + 'Qtd').value = f.qtd || ''; $('#cF' + n + 'Desc').value = f.desc || ''; });
   }
 
   const TAXAS_PAG = [['cTxDebito', 'debito'], ['cTxCredito', 'credito'], ['cTxPix', 'pix'], ['cTxOutra', 'outra']];
   TAXAS_PAG.forEach(([id, k]) => $('#' + id).addEventListener('input', () => { cfg.taxasPag[k] = num($('#' + id).value); salvarCfg(); }));
+  $('#cLojMk').addEventListener('input', () => { cfg.atacado.markup = num($('#cLojMk').value); salvarCfg(); });
+  [1, 2].forEach(n => ['Qtd', 'Desc'].forEach(k => $('#cF' + n + k).addEventListener('input', () => {
+    cfg.atacado.faixas[n - 1] = { qtd: num($('#cF' + n + 'Qtd').value), desc: num($('#cF' + n + 'Desc').value) };
+    salvarCfg();
+  })));
   $('#addRapido').onclick = () => { cfg.rapidos.push({ nome: 'Novo item', valor: 0 }); salvarCfg(); renderConfig(); };
 
   [['cKwh', 'kwh'], ['cFalha', 'falha'], ['cHora', 'hora'], ['cMarkup', 'markup']].forEach(([id, k]) =>
